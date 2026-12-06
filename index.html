@@ -527,7 +527,7 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
 
 <div id="extensionAddModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="extensionAddTitle">延長追加</h2><button class="btn out small" onclick="closeModal('extensionAddModal')">閉じる</button></div>
-  <p class="muted">延長開始時間を設定してから延長を追加します。延長開始時刻の営業上の上限はありません。30:00以降も手入力できます。20:00〜20:29は2,000円 / 20:30〜21:59は3,500円 / 22:00〜ラストは4,000円、ハーフは一律2,000円です。</p>
+  <p class="muted">今回延長する人数・1人あたり料金・開始時間を設定します。初回と過去の延長は変わりません。延長開始時刻の営業上の上限はありません。30:00以降も手入力できます。20:00〜20:29は2,000円 / 20:30〜21:59は3,500円 / 22:00〜ラストは4,000円、ハーフは一律2,000円です。</p>
   <input id="extensionAddTableId" type="hidden">
   <input id="extensionAddKind" type="hidden">
   <div class="grid3">
@@ -537,11 +537,11 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
   </div>
   <div class="grid3" style="margin-top:10px">
     <div class="info"><b>料金区分</b><span id="extensionAddRateLabel">-</span></div>
-    <div class="info"><b>人数</b><span id="extensionAddGuests">-</span></div>
+    <div><label>今回の延長人数</label><input id="extensionAddGuests" type="number" min="1" step="1" inputmode="numeric" oninput="updateExtensionAddPreview()"></div>
     <div class="info"><b>通常追加料金</b><span id="extensionAddPrice">-</span></div>
   </div>
   <div class="grid2" style="margin-top:10px">
-    <div><label>1人あたり延長セット料金</label><input id="extensionAddUnitPrice" type="number" min="0" step="100" oninput="this.dataset.manual='1';updateExtensionAddPreview()"><div class="muted" style="font-size:11px;margin-top:4px">通常料金を自動入力。ハーフ2,000円も必要な時だけ書き換えできます。</div></div>
+    <div><label>1人あたり延長セット料金</label><input id="extensionAddUnitPrice" type="number" min="0" step="1" oninput="this.dataset.manual='1';updateExtensionAddPreview()"><div class="muted" style="font-size:11px;margin-top:4px">通常料金を自動入力。ハーフ2,000円も必要な時だけ書き換えできます。</div></div>
     <div class="info"><b>今回の延長合計</b><span id="extensionAddFinalPrice">-</span></div>
   </div>
   <div class="grid2" style="margin-top:10px">
@@ -552,7 +552,7 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
 
 <div id="extensionEditModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="extensionEditTitle">延長修正</h2><button class="btn out small" onclick="closeModal('extensionEditModal')">閉じる</button></div>
-  <p class="muted">延長開始時間と一人当たりの延長セット料金を修正できます。料金欄を空にすると自動計算、金額を入れると「一人当たり料金 × 人数」でその延長だけ上書きします。</p>
+  <p class="muted">この延長だけの人数・開始時間・一人当たり料金を修正できます。他のセットは変更しません。料金欄を空にすると自動計算、金額を入れると「一人当たり料金 × 人数」でその延長だけ上書きします。</p>
   <input id="extensionEditTableId" type="hidden">
   <input id="extensionEditItemId" type="hidden">
   <div class="grid3">
@@ -562,16 +562,16 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
   </div>
   <div class="grid3" style="margin-top:10px">
     <div class="info"><b>料金区分</b><span id="extensionEditRateLabel">-</span></div>
-    <div class="info"><b>人数</b><span id="extensionEditGuests">-</span></div>
+    <div><label>この延長の人数</label><input id="extensionEditGuests" type="number" min="1" step="1" inputmode="numeric" oninput="updateExtensionEditPreview()"></div>
     <div class="info"><b>自動計算（一人当たり）</b><span id="extensionEditPrice">-</span></div>
   </div>
   <div class="grid2" style="margin-top:10px">
-    <div><label>一人当たり延長セット料金</label><input id="extensionEditManualPrice" type="number" min="0" step="100" oninput="updateExtensionEditPreview()"><div class="muted" style="font-size:11px;margin-top:4px">空欄なら自動計算。入力時は「一人当たり料金 × 人数」で保存。</div></div>
+    <div><label>一人当たり延長セット料金</label><input id="extensionEditManualPrice" type="number" min="0" step="1" oninput="updateExtensionEditPreview()"><div class="muted" style="font-size:11px;margin-top:4px">空欄なら自動計算。入力時は「一人当たり料金 × 人数」で保存。</div></div>
     <div class="info"><b>保存される延長合計</b><span id="extensionEditFinalPrice">-</span></div>
   </div>
   <div class="grid2" style="margin-top:10px">
     <button class="btn out" onclick="setExtensionEditNow()">現在時刻にする</button>
-    <button class="btn ok" onclick="confirmExtensionEdit()">延長開始時間を保存</button>
+    <button class="btn ok" onclick="confirmExtensionEdit()">この延長を保存</button>
   </div>
 </div></div>
 
@@ -1503,10 +1503,26 @@ function extensionStartAt(t){let started=t&&t.startedAt?new Date(t.startedAt):ne
 function extensionPrice(kind,dt,guests,businessDate=state.businessDate){let base=extensionRateAt(dt,businessDate)*(Number(guests)||1);return kind==='half'?2000*(Number(guests)||1):base}
 function extensionChargeAt(t){return extensionStartAt(t)}
 function blocks(t,end=new Date()){return Math.max(1,Math.ceil(mins(t,end)/60))}
-function baseSeatUnit(t){if(!t.startedAt)return 0;if(t.baseSeatUnitOverride!==undefined&&t.baseSeatUnitOverride!==null&&t.baseSeatUnitOverride!=='')return Number(t.baseSeatUnitOverride)||0;if(t.baseSeatOverride!==undefined&&t.baseSeatOverride!==null&&t.baseSeatOverride!=='')return Math.round((Number(t.baseSeatOverride)||0)/(Number(t.guests)||1));let s=new Date(t.startedAt);return amamiSetRateAt(s,state.businessDate)||4000}
-function baseSeat(t){return baseSeatUnit(t)*(Number(t.guests)||1)}
+function baseSeatUnit(t){if(!t.startedAt)return 0;if(t.baseSeatUnitOverride!==undefined&&t.baseSeatUnitOverride!==null&&t.baseSeatUnitOverride!=='')return Number(t.baseSeatUnitOverride)||0;if(t.baseSeatOverride!==undefined&&t.baseSeatOverride!==null&&t.baseSeatOverride!=='')return Math.round((Number(t.baseSeatOverride)||0)/baseGuestCount(t));let s=new Date(t.startedAt);return amamiSetRateAt(s,state.businessDate)||4000}
+function validGuestCount(v){const n=Number(v);return Number.isSafeInteger(n)&&n>=1?n:null}
+function baseGuestCount(t){return validGuestCount(t?.guestJoinBaseGuestsV3)||validGuestCount(t?.guests)||1}
+function extensionGuestCount(t,i){return validGuestCount(i?.extensionGuests)||validGuestCount(t?.guests)||1}
+function extensionUnit(t,i){return i.extensionUnitPrice!==undefined?Number(i.extensionUnitPrice):effectiveExtensionPrice(t,i)/extensionGuestCount(t,i)}
+function freezeSetGuests(t){
+  if(!t)return;
+  if(!validGuestCount(t.guestJoinBaseGuestsV3))t.guestJoinBaseGuestsV3=baseGuestCount(t);
+  (t.items||[]).filter(i=>i.type==='extension').forEach(i=>{
+    if(validGuestCount(i.extensionGuests)&&i.extensionUnitPrice!==undefined)return;
+    const price=effectiveExtensionPrice(t,i), n=extensionGuestCount(t,i);
+    i.extensionGuests=n;i.extensionUnitPrice=price/n;i.price=price;
+  });
+}
+function singleChargeCount(t){return (baseGuestCount(t)===1?1:0)+(t.items||[]).filter(i=>i.type==='extension'&&extensionGuestCount(t,i)===1).reduce((n,i)=>n+(Number(i.qty)||1),0)}
+function phaseGuestCount(t,p){if(p===0)return baseGuestCount(t);const i=(t.items||[]).find(i=>i.type==='extension'&&itemOrderPhase(t,i)===p);return i?extensionGuestCount(t,i):(validGuestCount(t.guests)||1)}
+function baseSeat(t){return baseSeatUnit(t)*baseGuestCount(t)}
 function effectiveExtensionPrice(t,item){
   if(!item||item.type!=='extension')return Number(item&&item.price)||0;
+  if(validGuestCount(item.extensionGuests)&&item.extensionUnitPrice!==undefined)return Number(item.price)||0;
   if(extensionItemKind(item)==='half'&&!item.manualExtensionPrice)return 2000*(Number(t&&t.guests)||1);
   return Number(item.price)||0;
 }
@@ -1514,7 +1530,7 @@ function normalizeHalfExtensionPricesInTable(t){
   if(!t||!Array.isArray(t.items))return false;
   let changed=false,total=2000*(Number(t.guests)||1);
   t.items.forEach(i=>{
-    if(i&&i.type==='extension'&&extensionItemKind(i)==='half'&&!i.manualExtensionPrice&&Number(i.price)!==total){i.kind='half';i.price=total;i.manualExtensionUnitPrice='';changed=true;}
+    if(i&&i.type==='extension'&&!validGuestCount(i.extensionGuests)&&extensionItemKind(i)==='half'&&!i.manualExtensionPrice&&Number(i.price)!==total){i.kind='half';i.price=total;i.manualExtensionUnitPrice='';changed=true;}
   });
   return changed;
 }
@@ -1682,16 +1698,20 @@ function carryActiveJounaiToPhase(t,phase){
     counts[cid]=map[cid].length;
   });
 }
-function addExtension(id,kind,manualStartAt,manualUnitPrice=null){
-  let t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy')return;
+function addExtension(id,kind,manualStartAt,manualUnitPrice=null,guestCount=null){
+  let t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy'||isViewer)return;
+  const guests=validGuestCount(guestCount??t.guests);if(!guests)return alert('延長人数を1以上の整数で入力してください');
+  freezeSetGuests(t);
   normalizeOrderPhases(t);
   let phase=currentOrderPhase(t)+1;
   let isHalf=kind==='half',min=isHalf?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
   let extStart=manualStartAt?new Date(manualStartAt):extensionStartAt(t),chargeAt=extStart;
   let autoUnit=extensionPrice(kind,chargeAt,1),unitPrice=manualUnitPrice===null||manualUnitPrice===''?autoUnit:Math.max(0,Number(manualUnitPrice)||0);
-  let price=unitPrice*(Number(t.guests)||1),manual=unitPrice!==autoUnit;
+  let price=unitPrice*guests,manual=unitPrice!==autoUnit;
   t.serviceMinutes=(t.serviceMinutes||BASIC_SET_MIN)+min;
-  t.items.push({id:uuid(),type:'extension',kind,name:isHalf?'ハーフ延長30分':'フル延長60分',price,qty:1,manualExtensionPrice:manual,manualExtensionUnitPrice:manual?unitPrice:'',orderPhase:phase,extensionStartAt:extStart.toISOString(),extensionChargeAt:chargeAt.toISOString()});
+  t.items.push({id:uuid(),type:'extension',kind,name:isHalf?'ハーフ延長30分':'フル延長60分',price,qty:1,extensionGuests:guests,extensionUnitPrice:unitPrice,manualExtensionPrice:manual,manualExtensionUnitPrice:manual?unitPrice:'',orderPhase:phase,extensionStartAt:extStart.toISOString(),extensionChargeAt:chargeAt.toISOString()});
+  if(guests>Number(t.guests||1)){const visit=visitorEntryForTable(t);if(visit)visit.guests=Math.max(Number(visit.guests)||0,guests);}
+  t.guests=guests;
   // 延長確定時点で、現在場内中のキャストを次セットへ必ず1回だけ自動継続する。
   carryActiveJounaiToPhase(t,phase);
   repairOperationPhases(t);
@@ -1707,6 +1727,7 @@ function openExtensionAdd(tableId,kind){
   extensionAddDate.value=extendedClockDate(dt,state.businessDate);
   setTimePickerMax('extensionAddTime',Infinity);
   setTimeInput('extensionAddTime',businessClockValue(dt,state.businessDate,'floor',Infinity),Infinity);
+  extensionAddGuests.value=validGuestCount(t.guests)||1;
   if(document.getElementById('extensionAddUnitPrice')){extensionAddUnitPrice.dataset.manual='';extensionAddUnitPrice.value='';}
   updateExtensionAddPreview();
   openModal('extensionAddModal');
@@ -1719,7 +1740,7 @@ function updateExtensionAddPreview(){
   if(extensionAddTime.value)setTimeInput('extensionAddTime',editTime,Infinity);
   let dt=(extensionAddDate.value&&editTime)?parseBusinessDT(extensionAddDate.value,editTime):extensionStartAt(t);
   let min=kind==='half'?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
-  let guests=Number(t.guests)||1,autoUnit=extensionPrice(kind,dt,1);
+  let guests=validGuestCount(extensionAddGuests.value)||0,autoUnit=extensionPrice(kind,dt,1);
   let unitEl=document.getElementById('extensionAddUnitPrice');
   if(unitEl&&!unitEl.dataset.manual)unitEl.value=autoUnit;
   let unitPrice=unitEl?Math.max(0,Number(unitEl.value)||0):autoUnit;
@@ -1727,7 +1748,7 @@ function updateExtensionAddPreview(){
   extensionAddKindLabel.textContent=kind==='half'?'ハーフ延長':'フル延長';
   extensionAddMinutes.textContent=min+'分';
   extensionAddRateLabel.textContent=extensionRateLabelAt(dt);
-  extensionAddGuests.textContent=guests+'名';
+  // 延長人数は入力欄の値を保持する。
   extensionAddPrice.textContent=yen(autoUnit*guests);
   if(document.getElementById('extensionAddFinalPrice'))extensionAddFinalPrice.textContent=yen(price);
 }
@@ -1744,8 +1765,10 @@ function confirmExtensionAdd(){
   if(!isExtensionStartAllowed(editTime)){alert('延長開始時間の形式を確認してください。');return;}
   let dt=parseBusinessDT(extensionAddDate.value,editTime);
   let unitEl=document.getElementById('extensionAddUnitPrice');
-  let unitPrice=unitEl?Math.max(0,Number(unitEl.value)||0):null;
-  addExtension(tableId,kind,dt,unitPrice);
+  let unitPrice=unitEl&&unitEl.value!==''?Number(unitEl.value):extensionPrice(kind,dt,1);
+  const guests=validGuestCount(extensionAddGuests.value);
+  if(!guests||!Number.isSafeInteger(unitPrice)||unitPrice<0||!Number.isSafeInteger(guests*unitPrice))return alert('人数と1人あたり料金を正しく入力してください');
+  addExtension(tableId,kind,dt,unitPrice,guests);
   closeModal('extensionAddModal');
 }
 
@@ -1782,7 +1805,7 @@ function jounaiCountGroups(t){
   let ids=[...new Set([...(t.jounai||[]),...Object.keys(ensureJounaiCounts(t))])];
   return ids.map(id=>({id,count:jounaiCountForCast(t,id)})).filter(g=>g.count>0);
 }
-function calc(t,end=new Date()){let repeat=repeatChargeCount(t),nominationUnit=Number(t.nominationUnitPrice??2000)||0,o={seat:seat(t,end),nomination:(t.nominations||[]).length*nominationUnit*repeat,dohan:(t.dohan||[]).length*3000,jounai:jounaiChargeCount(t)*1000,after:(t.after||[]).length*3000,single:(t.guests||1)===1?2000*repeat:0,drink:it(t,'drink'),beer:it(t,'beer'),guestShot:it(t,'guestShot'),castShot:it(t,'castShot'),wheel:it(t,'wheel'),champagne:it(t,'champagne'),extensionRepeats:repeat};o.subtotal=Object.keys(o).filter(k=>k!=='extensionRepeats').reduce((a,k)=>a+o[k],0);o.tax=o.subtotal*.1;o.service=0;o.card=t.payment==='card'?o.subtotal*.1:0;o.total=o.subtotal+o.tax+o.service+o.card;return o}
+function calc(t,end=new Date()){let repeat=repeatChargeCount(t),nominationUnit=Number(t.nominationUnitPrice??2000)||0,o={seat:seat(t,end),nomination:(t.nominations||[]).length*nominationUnit*repeat,dohan:(t.dohan||[]).length*3000,jounai:jounaiChargeCount(t)*1000,after:(t.after||[]).length*3000,single:2000*singleChargeCount(t),drink:it(t,'drink'),beer:it(t,'beer'),guestShot:it(t,'guestShot'),castShot:it(t,'castShot'),wheel:it(t,'wheel'),champagne:it(t,'champagne'),extensionRepeats:repeat};o.subtotal=Object.keys(o).filter(k=>k!=='extensionRepeats').reduce((a,k)=>a+o[k],0);o.tax=o.subtotal*.1;o.service=0;o.card=t.payment==='card'?o.subtotal*.1:0;o.total=o.subtotal+o.tax+o.service+o.card;return o}
 function cname(id){return state.casts.find(c=>c.id===id)?.name||'不明'}
 function isCastHidden(c){return !!c.hidden}
 function activeCasts(){return payrollCastList().filter(c=>!isCastHidden(c))}
@@ -2239,7 +2262,7 @@ function renderTables(){
   const aTables=state.tables.filter(t=>String(t.id).startsWith('A'));
   tableCards.innerHTML=`<div class="table-row-title">C卓</div><div class="table-row c-row">${cTables.map(tableCard).join('')}</div><div class="table-row-title">A卓</div><div class="table-row a-row">${aTables.map(tableCard).join('')}</div>`;
 let t=state.tables.find(x=>x.id===active)||state.tables[0], c=calc(t,now);
-tablePanel.innerHTML=`<div class="row"><h2>${t.id}</h2><span class="${timeBadge(t,now)}">${t.status==='busy'?'残り'+remain(t,now)+'分':'空席'}</span></div>`+(t.status!=='busy'?`<button class="btn" style="width:100%;padding:18px" onclick="openStart('${t.id}')">入卓設定</button>`:`<div class="grid3"><div class="info"><b>セット</b><span>基本60分</span></div><div class="info"><b>残り</b><span>${remain(t,now)}分</span></div><div class="info"><b>延長</b><span>無制限</span></div></div><div class="grid2" style="margin-top:10px"><button class="btn warn" onclick="openExtensionAdd('${t.id}','half')">ハーフ延長30分</button><button class="btn blue" onclick="openExtensionAdd('${t.id}','full')">フル延長60分</button></div><button class="btn out" style="margin-top:10px;width:100%" onclick="openTimeEdit('${t.id}')">時間を修正</button><div class="grid3" style="margin-top:10px"><div><label>人数</label><input type="number" min="1" value="${t.guests}" onchange="updateTable('${t.id}',{guests:+this.value||1})"></div><div><label>一人分セット料金</label><input type="number" min="0" value="${baseSeatUnit(t)}" onchange="updateTableSetPriceInline('${t.id}',this.value)"><div class="muted" style="font-size:11px;margin-top:4px">合計 ${yen(baseSeat(t))}</div></div><div><label>支払</label><select onchange="updateTable('${t.id}',{payment:this.value})"><option value="cash" ${t.payment==='cash'?'selected':''}>現金</option><option value="card" ${t.payment==='card'?'selected':''}>カード</option></select></div></div>${additionalInputLabel(t)?`<div class="card no-print" style="margin-top:10px;border:2px solid #2563eb;background:#eff6ff"><div class="row"><div><b>追加入力モード</b><div class="muted">${additionalInputLabel(t)} に注文を追加します</div></div><button class="btn out small" onclick="stopAdditionalInput('${t.id}')">現在セットに戻す</button></div></div>`:''}<div class="grid3" style="margin-top:10px"><button class="btn" onclick="castDrink('${t.id}')">ドリンク</button><button class="btn out" onclick="simple('${t.id}','beer','ビール',1000)">ビール</button><button class="btn out" onclick="shot('${t.id}')">ショット</button><button class="btn out" onclick="wheel('${t.id}')">テキカン</button><button class="btn out" onclick="champ('${t.id}')">シャンパン</button><button class="btn out" onclick="ops('${t.id}')">指名/同伴</button><button class="btn warn" onclick="openPrepay('${t.id}')">一部入金</button><button class="btn out" onclick="openMove('${t.id}')">卓移動</button><button class="btn out" onclick="openMerge('${t.id}')">卓合体</button></div><div class="section">指名・同伴 追加</div><div class="grid4" style="margin-top:10px"><button class="btn blue" onclick="opCategory('${t.id}','nominations','指名')">指名追加</button><button class="btn blue" onclick="opCategory('${t.id}','dohan','同伴')">同伴追加</button><button class="btn blue" onclick="opCategory('${t.id}','jounai','場内')">場内追加</button><button class="btn blue" onclick="opCategory('${t.id}','after','アフター')">アフター追加</button></div><div class="section">明細</div>${details(t,c)}<div class="grid3" style="margin-top:10px"><button class="btn out" onclick="printReceipt('${t.id}')">伝票発行</button><button class="btn bad" onclick="resetTable('${t.id}')">リセット</button><button class="btn ok" onclick="openCheckout('${t.id}')">会計完了</button></div>`)
+tablePanel.innerHTML=`<div class="row"><h2>${t.id}</h2><span class="${timeBadge(t,now)}">${t.status==='busy'?'残り'+remain(t,now)+'分':'空席'}</span></div>`+(t.status!=='busy'?`<button class="btn" style="width:100%;padding:18px" onclick="openStart('${t.id}')">入卓設定</button>`:`<div class="grid3"><div class="info"><b>セット</b><span>基本60分</span></div><div class="info"><b>残り</b><span>${remain(t,now)}分</span></div><div class="info"><b>延長</b><span>無制限</span></div></div><div class="grid2" style="margin-top:10px"><button class="btn warn" onclick="openExtensionAdd('${t.id}','half')">ハーフ延長30分</button><button class="btn blue" onclick="openExtensionAdd('${t.id}','full')">フル延長60分</button></div><button class="btn out" style="margin-top:10px;width:100%" onclick="openTimeEdit('${t.id}')">時間を修正</button><div class="grid3" style="margin-top:10px"><div><label>現在人数（次回延長）</label><input type="number" min="1" step="1" value="${t.guests}" onchange="updateTable('${t.id}',{guests:+this.value||1})"></div><div><label>初回1人分セット料金</label><input type="number" min="0" value="${baseSeatUnit(t)}" onchange="updateTableSetPriceInline('${t.id}',this.value)"><div class="muted" style="font-size:11px;margin-top:4px">初回 ${baseGuestCount(t)}名 / 合計 ${yen(baseSeat(t))} <button class="btn out small" onclick="editInitialGuests('${t.id}')">初回人数修正</button></div></div><div><label>支払</label><select onchange="updateTable('${t.id}',{payment:this.value})"><option value="cash" ${t.payment==='cash'?'selected':''}>現金</option><option value="card" ${t.payment==='card'?'selected':''}>カード</option></select></div></div>${additionalInputLabel(t)?`<div class="card no-print" style="margin-top:10px;border:2px solid #2563eb;background:#eff6ff"><div class="row"><div><b>追加入力モード</b><div class="muted">${additionalInputLabel(t)} に注文を追加します</div></div><button class="btn out small" onclick="stopAdditionalInput('${t.id}')">現在セットに戻す</button></div></div>`:''}<div class="grid3" style="margin-top:10px"><button class="btn" onclick="castDrink('${t.id}')">ドリンク</button><button class="btn out" onclick="simple('${t.id}','beer','ビール',1000)">ビール</button><button class="btn out" onclick="shot('${t.id}')">ショット</button><button class="btn out" onclick="wheel('${t.id}')">テキカン</button><button class="btn out" onclick="champ('${t.id}')">シャンパン</button><button class="btn out" onclick="ops('${t.id}')">指名/同伴</button><button class="btn warn" onclick="openPrepay('${t.id}')">一部入金</button><button class="btn out" onclick="openMove('${t.id}')">卓移動</button><button class="btn out" onclick="openMerge('${t.id}')">卓合体</button></div><div class="section">指名・同伴 追加</div><div class="grid4" style="margin-top:10px"><button class="btn blue" onclick="opCategory('${t.id}','nominations','指名')">指名追加</button><button class="btn blue" onclick="opCategory('${t.id}','dohan','同伴')">同伴追加</button><button class="btn blue" onclick="opCategory('${t.id}','jounai','場内')">場内追加</button><button class="btn blue" onclick="opCategory('${t.id}','after','アフター')">アフター追加</button></div><div class="section">明細</div>${details(t,c)}<div class="grid3" style="margin-top:10px"><button class="btn out" onclick="printReceipt('${t.id}')">伝票発行</button><button class="btn bad" onclick="resetTable('${t.id}')">リセット</button><button class="btn ok" onclick="openCheckout('${t.id}')">会計完了</button></div>`)
 }
 
 function groupedCastCounts(arr){
@@ -2325,7 +2348,7 @@ function details(t,c){
     if(phase>0){
       // 延長料金は、その延長回の明細として表示する。
     }
-    if((Number(t.guests)||1)===1){let amount=2000;subtotal+=amount;rows+=`<tr><td>シングルチャージ ×1</td><td class="right">${yen(amount)}</td></tr>`;}
+    if(phaseGuestCount(t,phase)===1){let amount=2000;subtotal+=amount;rows+=`<tr><td>シングルチャージ ×1</td><td class="right">${yen(amount)}</td></tr>`;}
     // 本指名は付いた回から各セットに1本ずつ加算される。
     const nomMap=ensureOperationPhases(t).nominations||{};
     Object.entries(nomMap).forEach(([cid,phases])=>{
@@ -2337,7 +2360,7 @@ function details(t,c){
     operationPhaseEntries(t,'after',phase).forEach(x=>{let amount=3000*x.count;subtotal+=amount;rows+=`<tr><td>アフター ${esc(cname(x.cid))} ×${x.count}<div style="margin-top:4px"><button class="btn out small" onclick="event.stopPropagation();deleteOperationPhaseQty('${t.id}','after','${x.cid}',${phase},'アフター')">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;});
     phaseItems.forEach(i=>{
       let targetLabel=i.castId?'('+cname(i.castId)+')':(i.target==='guest'||i.type==='guestShot'?'(ゲスト)':'');
-      let label=`${i.name}${targetLabel} ×${i.qty}`;
+      let label=i.type==='extension'?`${i.name} ${extensionGuestCount(t,i)}名 × ${yen(extensionUnit(t,i))}${Number(i.qty)>1?' ×'+i.qty:''}`:`${i.name}${targetLabel} ×${i.qty}`;
       let amount=i.type==='extension'?effectiveExtensionPrice(t,i)*(Number(i.qty)||1):phaseItemAmount(i);subtotal+=amount;
       let edit=i.type==='extension'?`<button class="btn blue small" onclick="event.stopPropagation();openExtensionEdit('${t.id}','${i.id}')">延長修正</button>`:'';
       rows+=`<tr><td>${label}<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${edit}<button class="btn out small" onclick="event.stopPropagation();deleteOrderItem('${t.id}','${i.id}')">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;
@@ -2506,7 +2529,7 @@ function groupedReceiptItems(t,type,labelMaker){
   return [...map.values()];
 }
 function receiptRows(t,c){
-  const guests=Number(t.guests||1)||1;
+  const guests=baseGuestCount(t);
   let rows=[];
   const setUnit=baseSeatUnit(t);
   if(setUnit>0) rows.push(receiptLine('セット料金',setUnit,guests,setUnit*guests));
@@ -2514,11 +2537,11 @@ function receiptRows(t,c){
     const q=Number(i.qty||1)||1;
     const effectivePrice=effectiveExtensionPrice(t,i);
     const total=effectivePrice*q;
-    const unitPerGuest=guests?Math.round(effectivePrice/guests):effectivePrice;
+    const unitPerGuest=extensionUnit(t,i);
     const name=extensionItemKind(i)==='half'?'ハーフ延長':'延長料金';
-    rows.push(receiptLine(name,unitPerGuest,guests*q,total));
+    rows.push(receiptLine(name,unitPerGuest,extensionGuestCount(t,i)*q,total));
   });
-  if(c.single>0) rows.push(receiptLine('シングルチャージ',2000,c.extensionRepeats||1,c.single));
+  if(c.single>0) rows.push(receiptLine('シングルチャージ',2000,c.single/2000,c.single));
   const nominationUnit=Number(t.nominationUnitPrice??2000)||0;
   const rep=Number(c.extensionRepeats||1)||1;
   if((t.nominations||[]).length && nominationUnit>0) rows.push(receiptLine('本指名',nominationUnit,(t.nominations||[]).length*rep,c.nomination));
@@ -2582,7 +2605,8 @@ function printReceipt(id){
   w.document.open();w.document.write(html);w.document.close();w.focus();
   setTimeout(()=>{receiptPrintingLock=false;if(btn){btn.disabled=false;btn.textContent=oldText;}},3000);
 }
-function updateTable(id,p){if(isViewer)return;state.tables=state.tables.map(t=>{if(t.id!==id)return t;if(Object.prototype.hasOwnProperty.call(p,'guests'))syncVisitorGuests(t,p.guests);return {...t,...p}});render()}
+function updateTable(id,p){if(isViewer)return;state.tables=state.tables.map(t=>{if(t.id!==id)return t;if(Object.prototype.hasOwnProperty.call(p,'guests')){const n=validGuestCount(p.guests);if(!n)return t;freezeSetGuests(t);if(n>Number(t.guests||1)){const visit=visitorEntryForTable(t);if(visit)visit.guests=Math.max(Number(visit.guests)||0,n);}p.guests=n;}return {...t,...p}});render()}
+function editInitialGuests(id){if(isViewer)return;const t=state.tables.find(x=>x.id===id);if(!t||t.status!=='busy')return;const raw=prompt('初回セットの人数だけ修正します',String(baseGuestCount(t)));if(raw===null)return;const n=validGuestCount(raw);if(!n)return alert('1以上の整数を入力してください');freezeSetGuests(t);const unit=baseSeatUnit(t);t.baseSeatUnitOverride=unit;t.guestJoinBaseGuestsV3=n;render();}
 function updateTableSetPriceInline(id,value){
   const table=state.tables.find(t=>t.id===id);
   if(!table)return;
@@ -2594,7 +2618,7 @@ function updateTableSetPriceInline(id,value){
 
 function openStart(id){if(isViewer)return;startId=id;startTitle.textContent=id+' 入卓設定';setTimeInput('stTime',businessTime10(now,state.businessDate,'ceil',Infinity),Infinity);stGuests.value=1;stPay.value='cash';stNote.value='';['stNom','stDohan','stJounai','stAfter'].forEach(x=>document.getElementById(x).innerHTML=activeCasts().map(c=>`<button class="btn out" data-id="${c.id}" onclick="this.classList.toggle('out');this.classList.toggle('ok')">${c.name}</button>`).join('')||'<div class="muted">表示中キャスト未登録</div>');openModal('startModal')}
 function ids(id){return[...document.getElementById(id).querySelectorAll('button.ok')].map(b=>b.dataset.id)}
-function startConfirm(){if(isViewer)return;let stJ=ids('stJounai'),jc={};stJ.forEach(cid=>jc[cid]=1);let made=null;state.tables=state.tables.map(t=>{if(t.id!==startId)return t;made={...emptyTable(t.id),status:'busy',startedAt:parseBusinessDT(state.businessDate,stTime.value).toISOString(),serviceMinutes:BASIC_SET_MIN,guests:+stGuests.value||1,payment:stPay.value,note:stNote.value,nominations:ids('stNom'),dohan:ids('stDohan'),jounai:stJ,jounaiCounts:jc,after:ids('stAfter')};recordVisitorStart(made);return made});closeModal('startModal');render()}
+function startConfirm(){if(isViewer)return;let stJ=ids('stJounai'),jc={};stJ.forEach(cid=>jc[cid]=1);let made=null;state.tables=state.tables.map(t=>{if(t.id!==startId)return t;made={...emptyTable(t.id),status:'busy',startedAt:parseBusinessDT(state.businessDate,stTime.value).toISOString(),serviceMinutes:BASIC_SET_MIN,guests:validGuestCount(stGuests.value)||1,guestJoinBaseGuestsV3:validGuestCount(stGuests.value)||1,payment:stPay.value,note:stNote.value,nominations:ids('stNom'),dohan:ids('stDohan'),jounai:stJ,jounaiCounts:jc,after:ids('stAfter')};recordVisitorStart(made);return made});closeModal('startModal');render()}
 
 function localDateValue(d){let y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`}
 function openTimeEdit(id){
@@ -2703,10 +2727,11 @@ function openExtensionEdit(tableId,itemId){
   extensionEditDate.value=extendedClockDate(dt,state.businessDate);
   setTimePickerMax('extensionEditTime',Infinity);
   setTimeInput('extensionEditTime',businessClockValue(dt,state.businessDate,'floor',Infinity),Infinity);
+  extensionEditGuests.value=extensionGuestCount(t,item);
   if(document.getElementById('extensionEditManualPrice')){
     if(item.manualExtensionUnitPrice!==undefined&&item.manualExtensionUnitPrice!==null&&item.manualExtensionUnitPrice!=='') extensionEditManualPrice.value=Number(item.manualExtensionUnitPrice||0);
-    else if(item.manualExtensionPrice&&item.price!==undefined) extensionEditManualPrice.value=Math.round((Number(item.price)||0)/(Number(t.guests)||1));
-    else extensionEditManualPrice.value='';
+    else if(item.manualExtensionPrice&&item.price!==undefined) extensionEditManualPrice.value=extensionUnit(t,item);
+    else extensionEditManualPrice.value=extensionUnit(t,item);
   }
   updateExtensionEditPreview();
   openModal('extensionEditModal');
@@ -2722,7 +2747,7 @@ function updateExtensionEditPreview(){
   let kind=extensionItemKind(item);
   let min=kind==='half'?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
   let autoUnit=extensionPrice(kind,dt,1);
-  let guests=Number(t.guests)||1;
+  let guests=validGuestCount(extensionEditGuests.value)||0;
   let autoTotal=autoUnit*guests;
   let manualEl=document.getElementById('extensionEditManualPrice');
   let manualVal=manualEl?String(manualEl.value||'').trim():'';
@@ -2731,7 +2756,7 @@ function updateExtensionEditPreview(){
   extensionEditKind.textContent=kind==='half'?'ハーフ延長':'フル延長';
   extensionEditMinutes.textContent=min+'分';
   extensionEditRateLabel.textContent=extensionRateLabelAt(dt);
-  extensionEditGuests.textContent=(t.guests||1)+'名';
+  // この延長の人数入力は保持する。
   extensionEditPrice.textContent=yen(autoUnit);
   if(document.getElementById('extensionEditFinalPrice')) extensionEditFinalPrice.textContent=yen(finalPrice);
 }
@@ -2744,22 +2769,27 @@ function confirmExtensionEdit(){
   let tableId=extensionEditTableId.value,itemId=extensionEditItemId.value;
   let t=state.tables.find(x=>x.id===tableId);
   let item=t?(t.items||[]).find(x=>x.id===itemId):null;
-  if(!t||!item)return;
+  if(!t||!item||isViewer)return;
   if(!extensionEditDate.value||!extensionEditTime.value){alert('延長開始日と時間を入力してください');return;}
   let editTime=normalizeTimeValue(extensionEditTime.value,'exact',Infinity);if(!editTime)return alert('延長開始時間の形式を確認してください');
   let dt=parseBusinessDT(extensionEditDate.value,editTime);
   let kind=extensionItemKind(item);
+  const guests=validGuestCount(extensionEditGuests.value);
+  const raw=String(extensionEditManualPrice.value||'').trim(), nextUnit=raw===''?extensionPrice(kind,dt,1):Number(raw);
+  if(!guests||!Number.isFinite(nextUnit)||nextUnit<0||!Number.isSafeInteger(guests*nextUnit))return alert('人数と1人あたり料金を正しく入力してください');
+  freezeSetGuests(t);
   item.kind=kind;
   item.extensionStartAt=dt.toISOString();
   item.extensionChargeAt=dt.toISOString();
   let autoUnit=extensionPrice(kind,dt,1);
-  let guests=Number(t.guests)||1;
+  // 保存済み延長の人数は他セットと独立。
   let manualEl=document.getElementById('extensionEditManualPrice');
   let manualVal=manualEl?String(manualEl.value||'').trim():'';
   let unitPrice=manualVal===''?autoUnit:Math.max(0,Number(manualVal)||0);
-  item.price=unitPrice*guests;
+  item.price=unitPrice*guests;item.extensionGuests=guests;item.extensionUnitPrice=unitPrice;
   item.manualExtensionPrice=manualVal!=='';
   item.manualExtensionUnitPrice=manualVal===''?'':unitPrice;
+  const last=(t.items||[]).filter(i=>i.type==='extension').slice(-1)[0];if(last===item&&!(t.items||[]).slice(t.items.indexOf(item)+1).some(i=>i.type==='guestJoin'))t.guests=guests;
   closeModal('extensionEditModal');
   render();
 }
@@ -3100,8 +3130,8 @@ function generateReceiptEditOtp(){
 function saleAuditView(sale){
   const t=sale?.table||{}, c=sale||{};
   const ops={指名:(t.nominations||[]).map(cname),場内:(t.jounai||[]).map(cname),同伴:(t.dohan||[]).map(cname),アフター:(t.after||[]).map(cname)};
-  const items=(t.items||[]).map(i=>`${i.name}${i.castId?'('+cname(i.castId)+')':''} ×${i.qty||1} @${i.price||0}`);
-  return {人数:t.guests||0,セット単価:baseSeatUnit(t),指名単価:Number(t.nominationUnitPrice??2000),支払:c.paymentLabel||paymentModeLabel(c.paymentMode||t.payment||'cash'),預かり:Number(c.cashReceived||0),小計:Number(c.subtotal||0),合計:Number(c.total||0),指名等:ops,明細:items};
+  const items=(t.items||[]).map(i=>`${i.name}${i.castId?'('+cname(i.castId)+')':''} ×${i.qty||1} @${i.price||0}${i.type==='extension'?` (${extensionGuestCount(t,i)}名 × ${extensionUnit(t,i)})`:''}`);
+  return {人数:t.guests||0,初回人数:baseGuestCount(t),セット単価:baseSeatUnit(t),指名単価:Number(t.nominationUnitPrice??2000),支払:c.paymentLabel||paymentModeLabel(c.paymentMode||t.payment||'cash'),預かり:Number(c.cashReceived||0),小計:Number(c.subtotal||0),合計:Number(c.total||0),指名等:ops,明細:items};
 }
 function auditDiff(before,after){
   const lines=[]; for(const k of Object.keys({...before,...after})){
@@ -3213,12 +3243,14 @@ function editPastReceipt(saleId){
     let names=arr.map(id=>cname(id)).join('、')||'-';
     return `<tr><td>${label}</td><td>${names}</td><td class="right">${arr.length}</td><td><button class="btn small" onclick="pastAddOp('${saleId}','${key}')">＋</button> <button class="btn out small" onclick="pastRemoveOp('${saleId}','${key}')">－</button></td></tr>`;
   }).join('');
-  let itemRows=(t.items||[]).map(i=>`<tr><td>${esc(i.name)}${i.castId?'（'+esc(cname(i.castId))+'）':((i.target==='guest'||i.type==='guestShot')?'（ゲスト）':'')}</td><td class="right">${yen(i.price)}</td><td class="right">${i.qty||1}</td><td class="right">${yen((+i.price||0)*(+i.qty||1))}</td><td><button class="btn small" onclick="pastChangeItemQty('${saleId}','${i.id}',1)">＋</button> <button class="btn out small" onclick="pastChangeItemQty('${saleId}','${i.id}',-1)">－</button> <button class="btn bad small" onclick="pastDeleteItemQty('${saleId}','${i.id}')">数量削除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">追加注文なし</td></tr>';
+  let itemRows=(t.items||[]).map(i=>`<tr><td>${esc(i.name)}${i.type==='extension'?` (${extensionGuestCount(t,i)}名 × ${yen(extensionUnit(t,i))})`:''}${i.castId?'（'+esc(cname(i.castId))+'）':((i.target==='guest'||i.type==='guestShot')?'（ゲスト）':'')}</td><td class="right">${yen(i.price)}</td><td class="right">${i.qty||1}</td><td class="right">${yen((+i.price||0)*(+i.qty||1))}</td><td>${i.type==='extension'?`<button class="btn blue small" onclick="editPastExtensionGuests('${saleId}','${i.id}')">人数・単価修正</button> `:''}<button class="btn small" onclick="pastChangeItemQty('${saleId}','${i.id}',1)">＋</button> <button class="btn out small" onclick="pastChangeItemQty('${saleId}','${i.id}',-1)">－</button> <button class="btn bad small" onclick="pastDeleteItemQty('${saleId}','${i.id}')">数量削除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">追加注文なし</td></tr>';
   selectTitle.textContent=`過去伝票修正 ${t.id}`;
   let cashEdit=sale.table.payment==='cash'?`<div><label>預かり金</label><input type="number" value="${sale.cashReceived||0}" onchange="updatePastCashReceived('${saleId}',this.value)"></div><div class="info"><b>おつり</b><span>${yen(Math.max(0,(+sale.cashReceived||0)-(+c.total||0)))}</span></div>`:`<div class="info"><b>預かり金</b><span>現金会計のみ</span></div><div class="info"><b>おつり</b><span>-</span></div>`;
-  selectBody.innerHTML=`<div class="card" style="background:#f8fafc"><div class="grid3"><div class="info"><b>営業日</b><span>${sale.businessDate}</span></div><div class="info"><b>卓</b><span>${t.id}</span></div><div class="info"><b>修正後合計</b><span>${yen(c.total)}</span></div></div><p class="muted">伝票修正権限はこの端末に30分間だけ付与されています。セット料金・指名料金・預かり金・注文数を修正すると、伝票合計・売上履歴・週間表・利益率・営業終了保存データまで再計算します。</p><div class="section">料金修正</div><div class="grid4"><div><label>一人分セット料金</label><input type="number" value="${baseSeatUnit(t)}" onchange="updatePastBaseCharge('${saleId}',this.value)"></div><div><label>指名料金（1本/1セット）</label><input type="number" value="${Number(t.nominationUnitPrice??2000)}" onchange="updatePastNominationCharge('${saleId}',this.value)"></div>${cashEdit}</div><div class="summary" style="margin-top:10px">${cardStat('セット/延長',c.seat)}${cardStat('指名料金',c.nomination)}${cardStat('小計',c.subtotal)}${cardStat('合計',c.total)}</div><div class="grid3"><div><label>追加先</label><select id="pastCastSelect">${pastReceiptCastOptions()}</select></div><div><label>数量</label><input id="pastAddQty" type="number" min="1" value="1"></div><div><label>場内セット</label><select id="pastJounaiPhase">${pastJounaiPhaseOptions(t)}</select></div></div><div class="section">よく使う追加</div><div class="grid4"><button class="btn" onclick="pastAddItem('${saleId}','drink','ドリンク',1000,true)">ドリンク＋</button><button class="btn" onclick="pastAddItem('${saleId}','castShot','キャストショット',1000,true)">ショット＋</button><button class="btn out" onclick="pastAddItem('${saleId}','beer','ビール',1000,false)">ビール＋</button><button class="btn out" onclick="pastAddCustomItem('${saleId}')">その他＋</button></div><div class="section">指名・場内</div><div class="scroll"><table><thead><tr><th>項目</th><th>キャスト</th><th class="right">数</th><th>操作</th></tr></thead><tbody>${opRows}</tbody></table></div><div class="section">注文明細</div><div class="scroll"><table><thead><tr><th>商品</th><th class="right">単価</th><th class="right">数量</th><th class="right">小計</th><th>操作</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="row" style="margin-top:12px"><b>修正後合計：${yen(c.total)}</b><button class="btn out" onclick="lockReceiptEdit();closeModal('selectModal')">ロックして閉じる</button><button class="btn ok" onclick="closeModal('selectModal');render()">完了</button></div></div>`;
+  selectBody.innerHTML=`<div class="card" style="background:#f8fafc"><div class="grid3"><div class="info"><b>営業日</b><span>${sale.businessDate}</span></div><div class="info"><b>卓</b><span>${t.id}</span></div><div class="info"><b>修正後合計</b><span>${yen(c.total)}</span></div></div><p class="muted">伝票修正権限はこの端末に30分間だけ付与されています。セット料金・指名料金・預かり金・注文数を修正すると、伝票合計・売上履歴・週間表・利益率・営業終了保存データまで再計算します。</p><div class="section">料金修正</div><div class="grid4"><div><label>初回1人分セット料金</label><input type="number" value="${baseSeatUnit(t)}" onchange="updatePastBaseCharge('${saleId}',this.value)"></div><div><label>初回人数</label><input type="number" min="1" step="1" value="${baseGuestCount(t)}" onchange="editPastInitialGuests('${saleId}',this.value)"></div><div><label>指名料金（1本/1セット）</label><input type="number" value="${Number(t.nominationUnitPrice??2000)}" onchange="updatePastNominationCharge('${saleId}',this.value)"></div>${cashEdit}</div><div class="summary" style="margin-top:10px">${cardStat('セット/延長',c.seat)}${cardStat('指名料金',c.nomination)}${cardStat('小計',c.subtotal)}${cardStat('合計',c.total)}</div><div class="grid3"><div><label>追加先</label><select id="pastCastSelect">${pastReceiptCastOptions()}</select></div><div><label>数量</label><input id="pastAddQty" type="number" min="1" value="1"></div><div><label>場内セット</label><select id="pastJounaiPhase">${pastJounaiPhaseOptions(t)}</select></div></div><div class="section">よく使う追加</div><div class="grid4"><button class="btn" onclick="pastAddItem('${saleId}','drink','ドリンク',1000,true)">ドリンク＋</button><button class="btn" onclick="pastAddItem('${saleId}','castShot','キャストショット',1000,true)">ショット＋</button><button class="btn out" onclick="pastAddItem('${saleId}','beer','ビール',1000,false)">ビール＋</button><button class="btn out" onclick="pastAddCustomItem('${saleId}')">その他＋</button></div><div class="section">指名・場内</div><div class="scroll"><table><thead><tr><th>項目</th><th>キャスト</th><th class="right">数</th><th>操作</th></tr></thead><tbody>${opRows}</tbody></table></div><div class="section">注文明細</div><div class="scroll"><table><thead><tr><th>商品</th><th class="right">単価</th><th class="right">数量</th><th class="right">小計</th><th>操作</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="row" style="margin-top:12px"><b>修正後合計：${yen(c.total)}</b><button class="btn out" onclick="lockReceiptEdit();closeModal('selectModal')">ロックして閉じる</button><button class="btn ok" onclick="closeModal('selectModal');render()">完了</button></div></div>`;
   openModal('selectModal');
 }
+function editPastInitialGuests(saleId,value){if(isViewer||!receiptGrantActive())return;const sale=state.sales.find(s=>s.id===saleId),n=validGuestCount(value);if(!sale?.table||!n)return alert('初回人数を確認してください');const t=sale.table,before=saleAuditView(sale),unit=baseSeatUnit(t);freezeSetGuests(t);t.guestJoinBaseGuestsV3=n;t.baseSeatUnitOverride=unit;recalcPastSale(sale);logReceiptMutation(sale,before,'初回人数変更');render();editPastReceipt(saleId);}
+function editPastExtensionGuests(saleId,itemId){if(isViewer||!receiptGrantActive())return;const sale=state.sales.find(s=>s.id===saleId),t=sale?.table,i=t?.items?.find(x=>x.id===itemId&&x.type==='extension');if(!i)return;const raw=prompt('この延長の人数',String(extensionGuestCount(t,i)));if(raw===null)return;const n=validGuestCount(raw);if(!n)return alert('1以上の整数を入力してください');const p=prompt('この延長の1人あたり料金',String(extensionUnit(t,i)));if(p===null)return;const u=Number(p);if(p.trim()===''||!Number.isFinite(u)||u<0||!Number.isSafeInteger(n*u))return alert('料金を確認してください');const before=saleAuditView(sale);freezeSetGuests(t);i.extensionGuests=n;i.extensionUnitPrice=u;i.price=n*u;i.manualExtensionPrice=true;i.manualExtensionUnitPrice=u;recalcPastSale(sale);logReceiptMutation(sale,before,'延長人数・単価変更');render();editPastReceipt(saleId);}
 function updatePastBaseCharge(saleId,value){
   let sale=state.sales.find(s=>s.id===saleId);
   if(!sale||!sale.table)return;
@@ -5199,6 +5231,7 @@ function confirmMerge(){
   let src=state.tables.find(t=>t.id===mergeSource.value);
   if(!target||!src||target.status!=='busy'||src.status!=='busy')return;
   const targetVisit=visitorEntryForTable(target),srcVisit=visitorEntryForTable(src);
+  freezeSetGuests(target);freezeSetGuests(src);target.guestJoinBaseGuestsV3=baseGuestCount(target)+baseGuestCount(src);
   target.guests=(target.guests||1)+(src.guests||1);
   if(targetVisit){targetVisit.guests=target.guests;if(srcVisit)state.visitorEntries=state.visitorEntries.filter(v=>v.id!==srcVisit.id);}
   else if(srcVisit){srcVisit.guests=target.guests;target.visitorEntryId=srcVisit.id;}
@@ -5268,6 +5301,8 @@ function runPosSelfTests(){
   console.assert(extensionPrice('half',parseBusinessDT('2026-05-23','22:59'),1,'2026-05-23')===2000,'ハーフ料金は一律2000円');
   console.assert(extensionPrice('half',parseBusinessDT('2026-05-23','23:00'),1,'2026-05-23')===2000,'ハーフ料金は一律2000円');
   let halfTwice={guests:1,items:[{type:'extension',kind:'half',name:'ハーフ延長30分',price:2000,qty:1},{type:'extension',kind:'half',name:'ハーフ延長30分',price:3500,qty:1}]};normalizeHalfExtensionPricesInTable(halfTwice);console.assert(extensionTotal(halfTwice)===4000&&halfTwice.items[1].price===2000,'2回目以降のハーフも2000円へ強制補正');
+  const fixedTest={guests:3,guestJoinBaseGuestsV3:3,startedAt:parseDT('2026-05-23','23:00').toISOString(),baseSeatUnitOverride:4000,items:[{type:'extension',kind:'full',qty:1,extensionGuests:2,extensionUnitPrice:3500,price:7000},{type:'extension',kind:'half',qty:1,extensionGuests:1,extensionUnitPrice:1500,price:1500}],payment:'cash'};
+  fixedTest.guests=1;normalizeHalfExtensionPricesInTable(fixedTest);console.assert(baseSeat(fixedTest)===12000&&extensionTotal(fixedTest)===8500&&singleChargeCount(fixedTest)===1,'セット人数独立・任意単価・シングル料金');
   console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','22:59'),1,'2026-05-23')===5000,'延長開始22:59は5000円');
   console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','23:00'),1,'2026-05-23')===6000,'延長開始23:00は6000円');
   console.assert(extensionPrice('full',parseBusinessDT('2026-05-23','24:30'),1,'2026-05-23')===6000,'延長開始24:30は6000円');
@@ -5464,11 +5499,11 @@ console.assert(typeof loadOperationalCastIntoForm==='function','営業画面→�
     const n=Math.max(1,Number(guestJoinGuests.value)||1),unit=Math.max(0,Number(guestJoinUnitPrice.value)||0),dt=parseBusinessDT(guestJoinDate.value,tv);
 
     // この新方式を初めて使う瞬間だけ、合流前の現在人数をセット料金側へ固定する。
-    if(!fixedBaseGuests(t))t.guestJoinBaseGuestsV3=Math.max(1,Number(t.guests)||1);
+    freezeSetGuests(t);
     t.items=Array.isArray(t.items)?t.items:[];
     t.items.push({id:uuid(),type:'guestJoin',joinChargeMode:JOIN_MODE,name:`途中合流 ${n}名（1人 ${unit.toLocaleString('ja-JP')}円）`,price:n*unit,qty:1,guestCount:n,unitPrice:unit,joinedAt:dt.toISOString(),createdAt:new Date().toISOString()});
     t.guests=(Number(t.guests)||1)+n;
-    if(typeof syncVisitorGuests==='function')syncVisitorGuests(t,t.guests);
+    if(typeof syncVisitorGuests==='function')syncVisitorGuests(t,Math.max(t.guests,(Number(visitorEntryForTable(t)?.guests)||0)+n));
     closeModal('guestJoinModal');render();
   };
 
@@ -5493,11 +5528,11 @@ console.assert(typeof loadOperationalCastIntoForm==='function','営業画面→�
     const setUnit=baseSeatUnit(t);
     if(setUnit>0)rows.push(receiptLine('セット料金',setUnit,setN,setUnit*setN));
     (t.items||[]).filter(i=>i.type==='extension').forEach(i=>{
-      const q=Number(i.qty||1)||1,effectivePrice=effectiveExtensionPrice(t,i),total=effectivePrice*q,unitPerGuest=currentGuests?Math.round(effectivePrice/currentGuests):effectivePrice,name=extensionItemKind(i)==='half'?'ハーフ延長':'延長料金';
-      rows.push(receiptLine(name,unitPerGuest,currentGuests*q,total));
+      const q=Number(i.qty||1)||1,effectivePrice=effectiveExtensionPrice(t,i),total=effectivePrice*q,unitPerGuest=extensionUnit(t,i),name=extensionItemKind(i)==='half'?'ハーフ延長':'延長料金';
+      rows.push(receiptLine(name,unitPerGuest,extensionGuestCount(t,i)*q,total));
     });
     joinItems(t).forEach(i=>{const q=Number(i.qty||1)||1,n=(Number(i.guestCount)||0)*q;rows.push(receiptLine('途中合流',Number(i.unitPrice)||0,n,(Number(i.price)||0)*q));});
-    if(c.single>0)rows.push(receiptLine('シングルチャージ',2000,c.extensionRepeats||1,c.single));
+    if(c.single>0)rows.push(receiptLine('シングルチャージ',2000,c.single/2000,c.single));
     const nominationUnit=Number(t.nominationUnitPrice??2000)||0,rep=Number(c.extensionRepeats||1)||1;
     if((t.nominations||[]).length&&nominationUnit>0)rows.push(receiptLine('本指名',nominationUnit,(t.nominations||[]).length*rep,c.nomination));
     {let jq=jounaiChargeCount(t);if(jq)rows.push(receiptLine('場内指名',1000,jq,c.jounai));}
