@@ -527,7 +527,7 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
 
 <div id="extensionAddModal" class="modal"><div class="box" style="max-width:560px">
   <div class="row"><h2 id="extensionAddTitle">延長追加</h2><button class="btn out small" onclick="closeModal('extensionAddModal')">閉じる</button></div>
-  <p class="muted">延長開始時間を設定してから延長を追加します。25:00まで延長可、時間入力は25:30まで表示できます。20:00〜20:29は2,000円 / 20:30〜21:59は3,500円 / 22:00〜ラストは4,000円、ハーフは一律2,000円です。</p>
+  <p class="muted">延長開始時間を設定してから延長を追加します。延長開始時刻の営業上の上限はありません。30:00以降も手入力できます。20:00〜20:29は2,000円 / 20:30〜21:59は3,500円 / 22:00〜ラストは4,000円、ハーフは一律2,000円です。</p>
   <input id="extensionAddTableId" type="hidden">
   <input id="extensionAddKind" type="hidden">
   <div class="grid3">
@@ -666,7 +666,7 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
     <div><label>日付</label><input id="clockDateInput" type="date"></div>
   </div>
   <div class="grid2" style="margin-top:10px">
-    <button class="btn out" onclick="setTimeInput('clockTimeInput',clockMode.value==='out'?businessTime10(now,state.businessDate,'ceil',26):businessTime10(now,state.businessDate,'ceil',26),clockMode.value==='out'?26:25)">現在時刻入力</button>
+    <button class="btn out" onclick="setTimeInput('clockTimeInput',attendanceNowTime(clockDateInput.value||state.businessDate),Infinity)">現在時刻入力</button>
     <button class="btn ok" onclick="confirmClockManual()">確定</button>
   </div>
   <p class="muted" style="margin-top:8px">現在時刻が自動入力されます。手入力で変更してから確定できます。</p>
@@ -1337,9 +1337,9 @@ function normalizeTimeValue(v,mode='floor',maxHour=23){
   let h,m;
   if(raw.includes(':')){
     let parts=raw.split(':');
-    if(parts.length<2)return '';
+    if(parts.length!==2||!/^\d+$/.test(parts[0])||!/^\d{1,2}$/.test(parts[1]))return '';
     h=Number(parts[0]); m=Number(parts[1]);
-  }else if(/^\d{3,4}$/.test(raw)){
+  }else if(/^\d{3,}$/.test(raw)){
     h=Number(raw.slice(0,-2)); m=Number(raw.slice(-2));
   }else if(/^\d{1,2}$/.test(raw)){
     h=Number(raw); m=0;
@@ -1347,7 +1347,7 @@ function normalizeTimeValue(v,mode='floor',maxHour=23){
     return '';
   }
   if(!Number.isFinite(h)||!Number.isFinite(m))return '';
-  if(h<0||h>maxHour||m<0||m>=60)return '';
+  if(!Number.isSafeInteger(h)||!Number.isSafeInteger(m)||h<0||h>maxHour||h>=2390000000||m<0||m>=60)return '';
   h=Math.floor(h); m=Math.floor(m);
   if(mode==='floor'||mode==='ceil'||mode==='nearest'){
     m=snapMinute10(m,mode);
@@ -1363,6 +1363,7 @@ function time10(d=new Date(),mode='floor'){
   return `${pad2(h)}:${pad2(m)}`;
 }
 function time10Ceil(d=new Date(),businessDate=state.businessDate,maxHour=26){
+  if(maxHour===Infinity)return extendedBusinessClock(d,businessDate,'ceil');
   let base=new Date(d);
   let h=base.getHours(),m=snapMinute10(base.getMinutes(),'ceil');
   if(m>=60){h+=1;m=0;}
@@ -1374,7 +1375,8 @@ function time10Ceil(d=new Date(),businessDate=state.businessDate,maxHour=26){
 function normalizeTimeInput(el){if(el&&el.value)setTimeInput(el.id,normalizeTimeValue(el.value,'floor'))}
 function time10Options(selected='',maxHour=23){
   let opts=[];
-  for(let h=0;h<=maxHour;h++){
+  const pickerHour=maxHour===Infinity?35:maxHour;
+  for(let h=0;h<=pickerHour;h++){
     for(let m=0;m<60;m+=10){
       if(h===maxHour&&maxHour>23&&m>0)break;
       opts.push(`${pad2(h)}:${pad2(m)}`);
@@ -1419,12 +1421,14 @@ function setTimePickerMax(inputId,maxHour){
   if(sel){sel.dataset.maxHour=String(maxHour);setTimeInput(inputId,input?.value||'00:00',maxHour);}
 }
 function businessTime10(d=new Date(),businessDate=state.businessDate,mode='floor',maxHour=26){
+  if(maxHour===Infinity)return extendedBusinessClock(d,businessDate,mode);
   let v=mode==='ceil'?time10Ceil(d,businessDate,maxHour):time10(d,mode);
   let h=d.getHours();
   if(mode!=='ceil'&&dateKey(d)>businessDate&&h<6){v=`${pad2(h+24)}:${v.slice(3)}`;}
   return normalizeTimeValue(v,mode,maxHour)||v;
 }
 function businessClockValue(dt,businessDate=state.businessDate,mode='floor',maxHour=26){
+  if(maxHour===Infinity)return extendedBusinessClock(dt,businessDate,mode);
   let d=new Date(dt);
   let h=d.getHours(),m=snapMinute10(d.getMinutes(),mode);
   if(m>=60){h+=1;m=0;}
@@ -1433,23 +1437,37 @@ function businessClockValue(dt,businessDate=state.businessDate,mode='floor',maxH
   if(h===maxHour&&m>0)m=0;
   return `${pad2(h)}:${pad2(m)}`;
 }
+function extendedBusinessClock(dt,businessDate,mode='floor'){
+  const d=new Date(dt), key=dateKey(d);
+  const days=Math.round((Date.parse(key+'T00:00:00Z')-Date.parse(businessDate+'T00:00:00Z'))/86400000);
+  let h=d.getHours()+24*Math.max(0,days||0),m=snapMinute10(d.getMinutes(),mode);
+  if(days===0&&h<6)h+=24;
+  return `${pad2(h)}:${pad2(m)}`;
+}
+function extendedClockDate(dt,businessDate){const key=dateKey(new Date(dt));return key<businessDate?key:businessDate;}
+function attendanceNowTime(d=state.businessDate){
+  if(state.pastBusinessInput&&d!==bizDate(now)){
+    const h=now.getHours();return `${pad2(h<6?h+24:h)}:${pad2(snapMinute10(now.getMinutes(),'ceil'))}`;
+  }
+  return extendedBusinessClock(now,d,'ceil');
+}
 function businessDateForClock(dt,businessDate=state.businessDate){
   let d=new Date(dt);
   return (dateKey(d)>businessDate&&d.getHours()<6)?businessDate:localDateValue(d);
 }
 function parseBusinessDT(dateStr,timeStr){
-  return parseDT(dateStr||state.businessDate,normalizeTimeValue(timeStr||'00:00','exact',26));
+  return parseDT(dateStr||state.businessDate,normalizeTimeValue(timeStr||'00:00','exact',Infinity));
 }
 function isExtensionStartAllowed(v){
-  let t=normalizeTimeValue(v,'exact',26);
-  return t && t<='25:00';
+  let t=normalizeTimeValue(v,'exact',Infinity);
+  return !!t;
 }
 function initAllTimePickers(){
-  initTimePicker('stTime','stTimePicker',null,26);
-  initTimePicker('timeEditStart','timeEditStartPicker','updateTimeEditPreview',26);
-  initTimePicker('clockTimeInput','clockTimeInputPicker',null,26);
-  initTimePicker('extensionAddTime','extensionAddTimePicker','updateExtensionAddPreview',26);
-  initTimePicker('extensionEditTime','extensionEditTimePicker','updateExtensionEditPreview',26);
+  initTimePicker('stTime','stTimePicker',null,Infinity);
+  initTimePicker('timeEditStart','timeEditStartPicker','updateTimeEditPreview',Infinity);
+  initTimePicker('clockTimeInput','clockTimeInputPicker',null,Infinity);
+  initTimePicker('extensionAddTime','extensionAddTimePicker','updateExtensionAddPreview',Infinity);
+  initTimePicker('extensionEditTime','extensionEditTimePicker','updateExtensionEditPreview',Infinity);
 }
 
 function uuid(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random())}
@@ -1461,7 +1479,7 @@ function round10(m){let b=Math.floor(m/10)*10,r=m%10;return r>=5?b+10:b}
 function dur(m){m=round10(m);return m?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`:'0'}
 function rate(h){if(h>=22||h<6)return 4000;if(h>=20)return 3500;return 0}
 function businessClockMinutesFromDate(dt,businessDate=state.businessDate){
-  let clock=businessClockValue(dt,businessDate,'floor',26);
+  let clock=businessClockValue(dt,businessDate,'floor',Infinity);
   let parts=String(clock||'00:00').split(':').map(Number);
   return (parts[0]||0)*60+(parts[1]||0);
 }
@@ -1469,7 +1487,7 @@ function amamiSetRateAt(dt,businessDate=state.businessDate){
   let m=businessClockMinutesFromDate(dt,businessDate);
   if(m>=20*60 && m<=20*60+29)return 2000;
   if(m>=20*60+30 && m<=21*60+59)return 3500;
-  if(m>=22*60 && m<=25*60+30)return 4000;
+  if(m>=22*60)return 4000;
   return 0;
 }
 function extensionRateAt(dt,businessDate=state.businessDate){
@@ -1686,9 +1704,9 @@ function openExtensionAdd(tableId,kind){
   extensionAddTableId.value=tableId;
   extensionAddKind.value=kind;
   extensionAddTitle.textContent=t.id+' '+(kind==='half'?'ハーフ延長追加':'フル延長追加');
-  extensionAddDate.value=businessDateForClock(dt,state.businessDate);
-  setTimePickerMax('extensionAddTime',26);
-  setTimeInput('extensionAddTime',businessClockValue(dt,state.businessDate,'floor',26),25);
+  extensionAddDate.value=extendedClockDate(dt,state.businessDate);
+  setTimePickerMax('extensionAddTime',Infinity);
+  setTimeInput('extensionAddTime',businessClockValue(dt,state.businessDate,'floor',Infinity),Infinity);
   if(document.getElementById('extensionAddUnitPrice')){extensionAddUnitPrice.dataset.manual='';extensionAddUnitPrice.value='';}
   updateExtensionAddPreview();
   openModal('extensionAddModal');
@@ -1697,8 +1715,8 @@ function updateExtensionAddPreview(){
   let tableId=extensionAddTableId.value,kind=extensionAddKind.value;
   let t=state.tables.find(x=>x.id===tableId);
   if(!t)return;
-  let editTime=normalizeTimeValue(extensionAddTime.value,'exact',26);
-  if(extensionAddTime.value)setTimeInput('extensionAddTime',editTime,26);
+  let editTime=normalizeTimeValue(extensionAddTime.value,'exact',Infinity);
+  if(extensionAddTime.value)setTimeInput('extensionAddTime',editTime,Infinity);
   let dt=(extensionAddDate.value&&editTime)?parseBusinessDT(extensionAddDate.value,editTime):extensionStartAt(t);
   let min=kind==='half'?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
   let guests=Number(t.guests)||1,autoUnit=extensionPrice(kind,dt,1);
@@ -1715,15 +1733,15 @@ function updateExtensionAddPreview(){
 }
 function setExtensionAddNow(){
   extensionAddDate.value=state.businessDate;
-  setTimeInput('extensionAddTime',businessTime10(now,state.businessDate,'ceil',26),26);
+  setTimeInput('extensionAddTime',businessTime10(now,state.businessDate,'ceil',Infinity),Infinity);
   updateExtensionAddPreview();
 }
 function confirmExtensionAdd(){
   let tableId=extensionAddTableId.value,kind=extensionAddKind.value;
   if(!tableId||!kind)return;
   if(!extensionAddDate.value||!extensionAddTime.value){alert('延長開始日と時間を入力してください');return;}
-  let editTime=normalizeTimeValue(extensionAddTime.value,'exact',26);
-  if(!isExtensionStartAllowed(editTime)){alert('延長開始は24:30までです。');return;}
+  let editTime=normalizeTimeValue(extensionAddTime.value,'exact',Infinity);
+  if(!isExtensionStartAllowed(editTime)){alert('延長開始時間の形式を確認してください。');return;}
   let dt=parseBusinessDT(extensionAddDate.value,editTime);
   let unitEl=document.getElementById('extensionAddUnitPrice');
   let unitPrice=unitEl?Math.max(0,Number(unitEl.value)||0):null;
@@ -2083,7 +2101,7 @@ function createAutoBackup(reason='auto'){
   return backup;
 }
 function finalizeMissingClockOutsForBusinessEnd(d=state.businessDate){
-  const outTime=businessTime10(now,d,'ceil',26),updatedAt=new Date().toISOString();
+  const outTime=attendanceNowTime(d),updatedAt=new Date().toISOString();
   (state.casts||[]).forEach(c=>{
     const l={...(operationalWorkLog(c,d)||{})};
     const hasIn=!!String(l.in||'').trim()&&l.in!=='休み'&&l.in!=='00:00';
@@ -2574,7 +2592,7 @@ function updateTableSetPriceInline(id,value){
   render();
 }
 
-function openStart(id){if(isViewer)return;startId=id;startTitle.textContent=id+' 入卓設定';setTimeInput('stTime',businessTime10(now,state.businessDate,'ceil',26),25);stGuests.value=1;stPay.value='cash';stNote.value='';['stNom','stDohan','stJounai','stAfter'].forEach(x=>document.getElementById(x).innerHTML=activeCasts().map(c=>`<button class="btn out" data-id="${c.id}" onclick="this.classList.toggle('out');this.classList.toggle('ok')">${c.name}</button>`).join('')||'<div class="muted">表示中キャスト未登録</div>');openModal('startModal')}
+function openStart(id){if(isViewer)return;startId=id;startTitle.textContent=id+' 入卓設定';setTimeInput('stTime',businessTime10(now,state.businessDate,'ceil',Infinity),Infinity);stGuests.value=1;stPay.value='cash';stNote.value='';['stNom','stDohan','stJounai','stAfter'].forEach(x=>document.getElementById(x).innerHTML=activeCasts().map(c=>`<button class="btn out" data-id="${c.id}" onclick="this.classList.toggle('out');this.classList.toggle('ok')">${c.name}</button>`).join('')||'<div class="muted">表示中キャスト未登録</div>');openModal('startModal')}
 function ids(id){return[...document.getElementById(id).querySelectorAll('button.ok')].map(b=>b.dataset.id)}
 function startConfirm(){if(isViewer)return;let stJ=ids('stJounai'),jc={};stJ.forEach(cid=>jc[cid]=1);let made=null;state.tables=state.tables.map(t=>{if(t.id!==startId)return t;made={...emptyTable(t.id),status:'busy',startedAt:parseBusinessDT(state.businessDate,stTime.value).toISOString(),serviceMinutes:BASIC_SET_MIN,guests:+stGuests.value||1,payment:stPay.value,note:stNote.value,nominations:ids('stNom'),dohan:ids('stDohan'),jounai:stJ,jounaiCounts:jc,after:ids('stAfter')};recordVisitorStart(made);return made});closeModal('startModal');render()}
 
@@ -2585,15 +2603,15 @@ function openTimeEdit(id){
   let d=new Date(t.startedAt);
   timeEditTableId.value=id;
   timeEditTitle.textContent=id+' 卓時間修正';
-  timeEditDate.value=businessDateForClock(d,state.businessDate);
+  timeEditDate.value=extendedClockDate(d,state.businessDate);
   setTimePickerMax('timeEditStart',25);
-  setTimeInput('timeEditStart',businessClockValue(d,state.businessDate,'floor',25),25);
+  setTimeInput('timeEditStart',businessClockValue(d,state.businessDate,'floor',Infinity),Infinity);
   timeEditMinutes.value=t.serviceMinutes||BASIC_SET_MIN;
   updateTimeEditPreview();
   openModal('timeEditModal');
 }
 function updateTimeEditPreview(){
-  let editStart=normalizeTimeValue(timeEditStart.value,'exact',25); if(timeEditStart.value)setTimeInput('timeEditStart',editStart,25); let dt=timeEditDate.value&&editStart?parseBusinessDT(timeEditDate.value,editStart):new Date();
+  let editStart=normalizeTimeValue(timeEditStart.value,'exact',Infinity); if(timeEditStart.value)setTimeInput('timeEditStart',editStart,Infinity); let dt=timeEditDate.value&&editStart?parseBusinessDT(timeEditDate.value,editStart):new Date();
   let elapsed=Math.max(0,Math.floor((now-dt)/60000));
   let total=+timeEditMinutes.value||0;
   timeEditElapsed.textContent=elapsed+'分';
@@ -2602,7 +2620,7 @@ function updateTimeEditPreview(){
 }
 function fillTimeEditNow(){
   timeEditDate.value=state.businessDate;
-  setTimeInput('timeEditStart',businessTime10(now,state.businessDate,'ceil',26),25);
+  setTimeInput('timeEditStart',businessTime10(now,state.businessDate,'ceil',Infinity),Infinity);
   updateTimeEditPreview();
 }
 function confirmTimeEdit(){
@@ -2610,7 +2628,7 @@ function confirmTimeEdit(){
   if(!timeEditDate.value||!timeEditStart.value){alert('開始日と開始時間を入力してください');return;}
   let total=+timeEditMinutes.value;
   if(!total||total<1){alert('合計時間を入力してください');return;}
-  let editTime=normalizeTimeValue(timeEditStart.value,'exact',25); setTimeInput('timeEditStart',editTime,25); let startedAt=parseBusinessDT(timeEditDate.value,editTime).toISOString();
+  let editTime=normalizeTimeValue(timeEditStart.value,'exact',Infinity); setTimeInput('timeEditStart',editTime,Infinity); let startedAt=parseBusinessDT(timeEditDate.value,editTime).toISOString();
   state.tables=state.tables.map(t=>t.id===id?{...t,startedAt,serviceMinutes:total}:t);
   closeModal('timeEditModal');
   render();
@@ -2682,9 +2700,9 @@ function openExtensionEdit(tableId,itemId){
   extensionEditTableId.value=tableId;
   extensionEditItemId.value=itemId;
   extensionEditTitle.textContent=t.id+' '+item.name+' 修正';
-  extensionEditDate.value=businessDateForClock(dt,state.businessDate);
-  setTimePickerMax('extensionEditTime',25);
-  setTimeInput('extensionEditTime',businessClockValue(dt,state.businessDate,'floor',26),25);
+  extensionEditDate.value=extendedClockDate(dt,state.businessDate);
+  setTimePickerMax('extensionEditTime',Infinity);
+  setTimeInput('extensionEditTime',businessClockValue(dt,state.businessDate,'floor',Infinity),Infinity);
   if(document.getElementById('extensionEditManualPrice')){
     if(item.manualExtensionUnitPrice!==undefined&&item.manualExtensionUnitPrice!==null&&item.manualExtensionUnitPrice!=='') extensionEditManualPrice.value=Number(item.manualExtensionUnitPrice||0);
     else if(item.manualExtensionPrice&&item.price!==undefined) extensionEditManualPrice.value=Math.round((Number(item.price)||0)/(Number(t.guests)||1));
@@ -2698,8 +2716,8 @@ function updateExtensionEditPreview(){
   let t=state.tables.find(x=>x.id===tableId);
   let item=t?(t.items||[]).find(x=>x.id===itemId):null;
   if(!t||!item)return;
-  let editTime=normalizeTimeValue(extensionEditTime.value,'exact',25);
-  if(extensionEditTime.value)setTimeInput('extensionEditTime',editTime,25);
+  let editTime=normalizeTimeValue(extensionEditTime.value,'exact',Infinity);
+  if(extensionEditTime.value)setTimeInput('extensionEditTime',editTime,Infinity);
   let dt=(extensionEditDate.value&&editTime)?parseBusinessDT(extensionEditDate.value,editTime):new Date();
   let kind=extensionItemKind(item);
   let min=kind==='half'?HALF_EXTEND_MIN:FULL_EXTEND_MIN;
@@ -2719,7 +2737,7 @@ function updateExtensionEditPreview(){
 }
 function setExtensionEditNow(){
   extensionEditDate.value=state.businessDate;
-  setTimeInput('extensionEditTime',businessTime10(now,state.businessDate,'ceil',26),25);
+  setTimeInput('extensionEditTime',businessTime10(now,state.businessDate,'ceil',Infinity),Infinity);
   updateExtensionEditPreview();
 }
 function confirmExtensionEdit(){
@@ -2728,7 +2746,7 @@ function confirmExtensionEdit(){
   let item=t?(t.items||[]).find(x=>x.id===itemId):null;
   if(!t||!item)return;
   if(!extensionEditDate.value||!extensionEditTime.value){alert('延長開始日と時間を入力してください');return;}
-  let editTime=normalizeTimeValue(extensionEditTime.value,'exact',25);
+  let editTime=normalizeTimeValue(extensionEditTime.value,'exact',Infinity);if(!editTime)return alert('延長開始時間の形式を確認してください');
   let dt=parseBusinessDT(extensionEditDate.value,editTime);
   let kind=extensionItemKind(item);
   item.kind=kind;
@@ -3580,7 +3598,7 @@ function castManualTime(castId,field,current,maxHour){
   editLog(castId,field,v);
 }
 function castTimePickerHtml(castId,field,value){
-  let maxHour=field==='out'?26:25;
+  let maxHour=Infinity;
   let v=normalizeTimeValue(value||'','exact',maxHour)||'00:00';
   return `<div class="timePickerWrap"><select class="time10select" aria-label="時間" onchange="editLog('${castId}','${field}',this.value)">${time10Options(v,maxHour)}</select><button type="button" class="timeManualBtn" onclick="castManualTime('${castId}','${field}','${v}',${maxHour})">手入力</button></div>`;
 }
@@ -3595,9 +3613,9 @@ function recoverCastRegistryIfMissing(){
   }
 }
 function renderCasts(){recoverCastRegistryIfMissing();castCards.innerHTML=activeCasts().map(c=>{let l=operationalWorkLog(c,state.businessDate);let hasIn=!!l.in&&l.in!=='休み',hasOut=!!l.out&&l.out!=='休み';return `<div class="card"><div class="row"><h3>${c.name}</h3><span class="badge ${c.status==='on'?'':'busy'}">${c.status==='on'?'出勤中':'退勤'}</span></div><div class="grid2"><div><label>出勤</label>${castTimePickerHtml(c.id,'in',l.in)}</div><div><label>退勤</label>${castTimePickerHtml(c.id,'out',l.out)}</div></div><div class="info" style="margin:8px 0"><b>勤務時間</b><span>${workDur(c,state.businessDate)}</span></div><div class="grid2"><button class="btn ok" onclick="clockIn('${c.id}')">出勤</button><button class="btn out" onclick="clockOut('${c.id}')">退勤</button></div><div class="grid2" style="margin-top:8px"><button class="btn bad small" ${hasIn?'':'disabled'} onclick="cancelClockIn('${c.id}')">出勤取消</button><button class="btn warn small" ${hasOut?'':'disabled'} onclick="cancelClockOut('${c.id}')">退勤取消</button></div></div>`}).join('')||'<div class="card">下のキャスト登録・編集から追加／再表示できます</div>'}
-function openClockManual(id,mode){let c=state.casts.find(x=>x.id===id);if(!c)return;let l=operationalWorkLog(c,state.businessDate);clockCastId.value=id;clockMode.value=mode;clockTitle.textContent=c.name+' '+(mode==='in'?'出勤時間入力':'退勤時間入力');clockTimeLabel.textContent=mode==='in'?'出勤時間':'退勤時間';clockDateInput.value=state.businessDate;let maxHour=mode==='out'?26:25;setTimePickerMax('clockTimeInput',maxHour);let cur=mode==='out'?businessTime10(now,state.businessDate,'ceil',26):businessTime10(now,state.businessDate,'ceil',26);setTimeInput('clockTimeInput',mode==='in'?(normalizeTimeValue(l.in||'','exact',maxHour)||cur):(normalizeTimeValue(l.out||'','exact',maxHour)||cur),maxHour);openModal('clockModal')}
-function confirmClockManual(){let id=clockCastId.value,mode=clockMode.value,c=state.casts.find(x=>x.id===id);if(!c)return;let d=clockDateInput.value||state.businessDate,l={...operationalWorkLog(c,d)},maxHour=mode==='out'?26:25,v=normalizeTimeValue(clockTimeInput.value||(mode==='out'?businessTime10(now,state.businessDate,'ceil',26):businessTime10(now,state.businessDate,'ceil',26)),'exact',maxHour);if(mode==='in'){l.in=v;l.out='';l.absent=false;delete l.status;c.status='on'}else{if(!l.in||l.in==='休み')l.in=v;l.out=v;l.absent=false;delete l.status;c.status='off'}setLog(c,d,l);invalidatePayrollLockForCastDate(c,d);if((state.businessSheets||[]).some(x=>x.businessDate===d))syncDerivedAfterReceiptEdit(d);closeModal('clockModal');render()}
-function clockIn(id){openClockManual(id,'in')}function clockOut(id){openClockManual(id,'out')}function clockOutAll(){state.casts.forEach(c=>{if(c.status==='on'){let l={...operationalWorkLog(c,state.businessDate)};if(!l.in||l.in==='休み')l.in=businessTime10(now,state.businessDate,'ceil',26);l.out=businessTime10(now,state.businessDate,'ceil',26);l.absent=false;delete l.status;c.status='off';setLog(c,state.businessDate,l);invalidatePayrollLockForCastDate(c,state.businessDate)}});if((state.businessSheets||[]).some(x=>x.businessDate===state.businessDate))syncDerivedAfterReceiptEdit(state.businessDate);render()}function editLog(id,f,v){let c=state.casts.find(x=>x.id===id),l={...operationalWorkLog(c,state.businessDate)},maxHour=f==='out'?26:25;l[f]=normalizeTimeValue(v,'exact',maxHour);l.absent=false;delete l.status;setLog(c,state.businessDate,l);invalidatePayrollLockForCastDate(c,state.businessDate);if((state.businessSheets||[]).some(x=>x.businessDate===state.businessDate))syncDerivedAfterReceiptEdit(state.businessDate);render()}
+function openClockManual(id,mode){let c=state.casts.find(x=>x.id===id);if(!c)return;let l=operationalWorkLog(c,state.businessDate);clockCastId.value=id;clockMode.value=mode;clockTitle.textContent=c.name+' '+(mode==='in'?'出勤時間入力':'退勤時間入力');clockTimeLabel.textContent=mode==='in'?'出勤時間':'退勤時間';clockDateInput.value=state.businessDate;let maxHour=Infinity;setTimePickerMax('clockTimeInput',maxHour);let cur=attendanceNowTime(state.businessDate);setTimeInput('clockTimeInput',mode==='in'?(normalizeTimeValue(l.in||'','exact',maxHour)||cur):(normalizeTimeValue(l.out||'','exact',maxHour)||cur),maxHour);openModal('clockModal')}
+function confirmClockManual(){let id=clockCastId.value,mode=clockMode.value,c=state.casts.find(x=>x.id===id);if(!c)return;let d=clockDateInput.value||state.businessDate,l={...operationalWorkLog(c,d)},maxHour=Infinity,v=normalizeTimeValue(clockTimeInput.value||(attendanceNowTime(d)),'exact',maxHour);if(!v)return alert('出退勤時間の形式を確認してください');if(mode==='in'){l.in=v;l.out='';l.absent=false;delete l.status;c.status='on'}else{if(!l.in||l.in==='休み')l.in=v;l.out=v;l.absent=false;delete l.status;c.status='off'}setLog(c,d,l);invalidatePayrollLockForCastDate(c,d);if((state.businessSheets||[]).some(x=>x.businessDate===d))syncDerivedAfterReceiptEdit(d);closeModal('clockModal');render()}
+function clockIn(id){openClockManual(id,'in')}function clockOut(id){openClockManual(id,'out')}function clockOutAll(){state.casts.forEach(c=>{if(c.status==='on'){let l={...operationalWorkLog(c,state.businessDate)};if(!l.in||l.in==='休み')l.in=attendanceNowTime(state.businessDate);l.out=attendanceNowTime(state.businessDate);l.absent=false;delete l.status;c.status='off';setLog(c,state.businessDate,l);invalidatePayrollLockForCastDate(c,state.businessDate)}});if((state.businessSheets||[]).some(x=>x.businessDate===state.businessDate))syncDerivedAfterReceiptEdit(state.businessDate);render()}function editLog(id,f,v){let c=state.casts.find(x=>x.id===id),l={...operationalWorkLog(c,state.businessDate)},maxHour=Infinity;l[f]=normalizeTimeValue(v,'exact',maxHour);l.absent=false;delete l.status;setLog(c,state.businessDate,l);invalidatePayrollLockForCastDate(c,state.businessDate);if((state.businessSheets||[]).some(x=>x.businessDate===state.businessDate))syncDerivedAfterReceiptEdit(state.businessDate);render()}
 function cancelClockOut(id){let c=state.casts.find(x=>x.id===id);if(!c)return;let d=state.businessDate,l={...operationalWorkLog(c,d)};if(!l.out||l.out==='休み')return alert('退勤記録がありません');if(!confirm(`${c.name} の退勤を取り消して出勤中に戻しますか？`))return;l.out='';l.absent=false;delete l.status;c.status=l.in&&l.in!=='休み'?'on':'off';setLog(c,d,l);invalidatePayrollLockForCastDate(c,d);if((state.businessSheets||[]).some(x=>x.businessDate===d))syncDerivedAfterReceiptEdit(d);render()}
 function cancelClockIn(id){let c=state.casts.find(x=>x.id===id);if(!c)return;let d=state.businessDate,l=operationalWorkLog(c,d);if(!l.in||l.in==='休み')return alert('出勤記録がありません');if(!confirm(`${c.name} の出勤記録を取り消しますか？退勤時間も削除され、週間表・締め票は再計算されます。`))return;writeCastAttendanceLog(c,d,{in:'',out:'',absent:false,status:'',_attendanceCleared:true},{updatedAt:new Date().toISOString()});c.status='off';invalidatePayrollLockForCastDate(c,d);if((state.businessSheets||[]).some(x=>x.businessDate===d))syncDerivedAfterReceiptEdit(d);render()}
 function effectiveManualClosingRow(castId,d){
@@ -3614,8 +3632,8 @@ function effectiveWorkLog(c,d){
     {log:manual,ts:attendanceLogUpdatedMs(manual),rank:3}
   ],op);
 }
-function liveAttendanceCanAccrue(d){return !!(state.businessOpen&&d===state.businessDate&&d===bizDate(now))}
-function workMin(c,d){let l=effectiveWorkLog(c,d);if(isAbsentLog(l)||!l.in||l.in==='休み')return 0;let s=parseDT(d,l.in),hasOut=!!l.out&&l.out!=='休み';if(!hasOut&&!liveAttendanceCanAccrue(d))return 0;let e=parseDT(d,hasOut?l.out:time(now));if(e<s){if(hasOut){e.setDate(e.getDate()+1)}else{return 0}}return round10(Math.max(0,Math.floor((e-s)/60000)))}
+function liveAttendanceCanAccrue(d){return !!(state.businessOpen&&d===state.businessDate&&(d===bizDate(now)||(!state.pastBusinessInput&&d<=dateKey(now))))}
+function workMin(c,d){let l=effectiveWorkLog(c,d);if(isAbsentLog(l)||!l.in||l.in==='休み')return 0;let s=parseDT(d,l.in),hasOut=!!l.out&&l.out!=='休み';if(!hasOut&&!liveAttendanceCanAccrue(d))return 0;let e=hasOut?parseDT(d,l.out):new Date(now);if(e<s){if(hasOut){e.setDate(e.getDate()+1)}else{return 0}}return round10(Math.max(0,Math.floor((e-s)/60000)))}
 function workDur(c,d){let l=effectiveWorkLog(c,d);if(!isAbsentLog(l)&&l.in&&l.in!=='休み'&&(!l.out||l.out==='休み')&&!liveAttendanceCanAccrue(d))return '未退勤';return dur(workMin(c,d))}
 function stats(cid,d){let cast=(state.casts||[]).find(c=>c.id===cid)||{}, bs=castBackSettings(cast);let o={dbQty:0,sbQty:0,dbBack:0,sbBack:0,jounai:0,jounaiBack:0,nom:0,dohan:0,after:0,dohanBack:0,afterBack:0,nomSet:0,nomSub:0,wheelCount:0,wheelBack:0,champCount:0,champBack:0,otherBack:0};state.sales.filter(s=>s.businessDate===d).forEach(s=>{let t=s.table,n=t.nominations||[];if(n.includes(cid)){o.nom++;o.nomSet+=repeatChargeCount(t)*bs.nomSetBack;o.nomSub+=s.subtotal*(bs.nomSubRate/100)/(n.length||1)}if((t.dohan||[]).includes(cid)){o.dohan++;o.dohanBack+=bs.dohanBack}if((t.after||[]).includes(cid)){o.after++;o.afterBack+=bs.afterBack}{let jc=jounaiCountForCast(t,cid);if(jc){o.jounai+=jc;o.jounaiBack+=jc*bs.jounaiBack}}(t.items||[]).forEach(i=>{if(i.type==='drink'&&i.castId===cid){o.dbQty+=i.qty;o.dbBack+=bs.dbBack*i.qty}if(i.type==='castShot'&&i.castId===cid){o.sbQty+=i.qty;o.sbBack+=bs.sbBack*i.qty}if(i.type==='wheel'){let dr=i.drinkers||[],wheelBackPrice=Number(i.baseWheelPrice??i.price)||0;if(n.includes(cid)){o.wheelCount+=i.qty;o.wheelBack+=wheelBackPrice*(bs.wheelNomRate/100)/(n.length||1)*i.qty}else if(dr.includes(cid)){let free=dr.filter(x=>!n.includes(x));o.wheelCount+=i.qty;o.wheelBack+=wheelBackPrice*((n.length?bs.wheelFreeRate:bs.wheelFullFreeRate)/100)/(free.length||dr.length||1)*i.qty}}if(i.type==='champagne'){let dr=i.drinkers||[],base=Math.max(0,i.price-(i.cost||0));if(n.includes(cid)){o.champCount+=i.qty;o.champBack+=base*(bs.champNomRate/100)/(n.length||1)*i.qty}else if(dr.includes(cid)){let free=dr.filter(x=>!n.includes(x));o.champCount+=i.qty;o.champBack+=base*((n.length?bs.champFreeRate:bs.champFullFreeRate)/100)/(free.length||dr.length||1)*i.qty}}})});manualClosingRowsForDate(d).filter(x=>x.castId===cid||(cast&&historicalCastMatches(x,cast))).forEach(x=>{let b=x.linkedBase||{};const v=k=>Number(x[k]||0)-Number(b[k]||0);o.dbQty+=v('dbQty');o.dbBack+=v('dbBack');o.sbQty+=v('sbQty');o.sbBack+=v('sbBack');o.wheelCount+=v('wheelCount');o.wheelBack+=v('wheelBack');o.champCount+=v('champCount');o.champBack+=v('champBack');o.jounai+=v('jounai');o.jounaiBack+=v('jounaiBack');o.nom+=v('nom');o.nomSet+=v('nomSet');o.nomSub+=v('nomSub');o.dohan+=v('dohan');o.dohanBack+=v('dohanBack');o.after+=v('after');o.afterBack+=v('afterBack');o.otherBack+=v('otherBack');});o.back=o.dbBack+o.sbBack+o.jounaiBack+o.dohanBack+o.afterBack+o.nomSet+o.nomSub+o.wheelBack+o.champBack+o.otherBack;return o}
 function wage(c,d){let mr=effectiveManualClosingRow(c.id,d);if(mr&&Number(mr.manualHourly||0)>0)return Number(mr.manualHourly);let s=stats(c.id,d),bs=castBackSettings(c),has=!!(s.nom||s.dohan||Number(s.nomSet||0)>0||Number(s.nomSub||0)>0||Number(s.dohanBack||0)>0),af=!!(s.after||Number(s.afterBack||0)>0),base=bs.hourly||2500,rate=base;if(has&&af)rate=base+(bs.raiseBoth||((bs.raiseNomDohan||0)+(bs.raiseAfter||0)));else if(has)rate=base+(bs.raiseNomDohan||0);else if(af)rate=base+(bs.raiseAfter||0);return rate}
@@ -5026,8 +5044,8 @@ function saveManualAttendanceEdit(castId,d){
   const c=(state.casts||[]).find(x=>x.id===castId);if(!c)return;
   const rawIn=document.getElementById(`manualAttIn_${castId}`)?.value||'';
   const rawOut=document.getElementById(`manualAttOut_${castId}`)?.value||'';
-  const inTime=rawIn?normalizeTimeValue(rawIn,'exact',25):'';
-  const outTime=rawOut?normalizeTimeValue(rawOut,'exact',26):'';
+  const inTime=rawIn?normalizeTimeValue(rawIn,'exact',Infinity):'';
+  const outTime=rawOut?normalizeTimeValue(rawOut,'exact',Infinity):'';
   if(!inTime){alert('出勤時間を入力してください');return;}
   if(rawOut&&!outTime){alert('退勤時間の形式が違います');return;}
   const updatedAt=new Date().toISOString();
@@ -5078,8 +5096,8 @@ function saveManualClosingSheet(){
   if(!cast){save();render();alert('締め票の売上情報を保存しました。');return;}
   const rawIn=document.getElementById('manualCloseIn')?.value||'';
   const rawOut=document.getElementById('manualCloseOut')?.value||'';
-  const inTime=rawIn?normalizeTimeValue(rawIn,'exact',26):'';
-  const outTime=rawOut?normalizeTimeValue(rawOut,'exact',26):'';
+  const inTime=rawIn?normalizeTimeValue(rawIn,'exact',Infinity):'';
+  const outTime=rawOut?normalizeTimeValue(rawOut,'exact',Infinity):'';
   if(rawIn&&!inTime){alert('出勤時間の形式が違います');return;}
   if(rawOut&&!outTime){alert('退勤時間の形式が違います');return;}
   const qty={dbQty:numFrom('manualDbQty'),sbQty:numFrom('manualSbQty'),jounai:numFrom('manualJounai'),dohan:numFrom('manualDohan'),after:numFrom('manualAfter')};
@@ -5243,8 +5261,10 @@ function runPosSelfTests(){
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','23:00'),'2026-05-23')===6000,'延長料金は23:00から6000円');
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','24:30'),'2026-05-23')===6000,'延長料金は24:30でも6000円');
   console.assert(extensionRateAt(parseBusinessDT('2026-05-23','25:00'),'2026-05-23')===6000,'延長料金は25:00まで6000円');
-  console.assert(time10Options('26:00',26).includes('26:00'),'退勤時間は26:00まで選択可能');
-  console.assert(normalizeTimeValue('26:30','floor',26)==='26:00','退勤時間は26:00を上限にする');
+  console.assert(time10Options('30:30',Infinity).includes('30:30'),'退勤時間は30:30以降も選択可能');
+  console.assert(normalizeTimeValue('26:30','floor',Infinity)==='26:30','退勤時間を26:00で切り捨てない');
+  console.assert(normalizeTimeValue('4015','exact',Infinity)==='40:15'&&isExtensionStartAllowed('30:30')&&!isExtensionStartAllowed('30:70'),'営業時間上限解除と不正時刻の拒否');
+  console.assert(businessClockValue(parseDT('2026-05-23','30:30'),'2026-05-23','floor',Infinity)==='30:30','翌朝6時以降も営業日基準で保持');
   console.assert(extensionPrice('half',parseBusinessDT('2026-05-23','22:59'),1,'2026-05-23')===2000,'ハーフ料金は一律2000円');
   console.assert(extensionPrice('half',parseBusinessDT('2026-05-23','23:00'),1,'2026-05-23')===2000,'ハーフ料金は一律2000円');
   let halfTwice={guests:1,items:[{type:'extension',kind:'half',name:'ハーフ延長30分',price:2000,qty:1},{type:'extension',kind:'half',name:'ハーフ延長30分',price:3500,qty:1}]};normalizeHalfExtensionPricesInTable(halfTwice);console.assert(extensionTotal(halfTwice)===4000&&halfTwice.items[1].price===2000,'2回目以降のハーフも2000円へ強制補正');
@@ -5348,8 +5368,8 @@ console.assert(typeof loadOperationalCastIntoForm==='function','営業画面→�
 
 /* ===== 途中合流・単体加算 最小修正 v3 ===== */
 (function(){
-  const JOIN_MAX_HOUR=26;
-  const JOIN_MAX_MINUTES=1530;
+  const JOIN_MAX_HOUR=Infinity;
+  const JOIN_MAX_MINUTES=Infinity;
   const JOIN_MODE='standaloneV3';
 
   const joinItems=t=>(Array.isArray(t&&t.items)?t.items:[]).filter(i=>i&&i.type==='guestJoin');
@@ -5419,7 +5439,7 @@ console.assert(typeof loadOperationalCastIntoForm==='function','営業画面→�
     const t=(state.tables||[]).find(x=>x.id===id);if(!t||t.status!=='busy')return;
     guestJoinTableId.value=id;
     guestJoinTitle.textContent=id+' 途中合流';
-    guestJoinDate.value=businessDateForClock(now,state.businessDate);
+    guestJoinDate.value=extendedClockDate(now,state.businessDate);
     guestJoinGuests.value=1;
     guestJoinUnitPrice.dataset.manual='';
     guestJoinUnitPrice.value='';
