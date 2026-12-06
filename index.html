@@ -573,6 +573,7 @@ body.viewer-mode input:disabled,body.viewer-mode select:disabled,body.viewer-mod
     <button class="btn out" onclick="setExtensionEditNow()">現在時刻にする</button>
     <button class="btn ok" onclick="confirmExtensionEdit()">この延長を保存</button>
   </div>
+  <button class="btn bad" style="width:100%;margin-top:10px" onclick="deleteExtensionFromEditor()">この延長の数量削除</button>
 </div></div>
 
 <div id="checkoutModal" class="modal"><div class="box" style="max-width:520px">
@@ -1518,7 +1519,7 @@ function freezeSetGuests(t){
   });
 }
 function singleChargeCount(t){return (baseGuestCount(t)===1?1:0)+(t.items||[]).filter(i=>i.type==='extension'&&extensionGuestCount(t,i)===1).reduce((n,i)=>n+(Number(i.qty)||1),0)}
-function phaseGuestCount(t,p){if(p===0)return baseGuestCount(t);const i=(t.items||[]).find(i=>i.type==='extension'&&itemOrderPhase(t,i)===p);return i?extensionGuestCount(t,i):(validGuestCount(t.guests)||1)}
+function phaseGuestCount(t,p){if(p===0)return baseGuestCount(t);const i=(t.items||[]).find(i=>i.type==='extension'&&p>=itemOrderPhase(t,i)&&p<itemOrderPhase(t,i)+Math.max(1,Math.floor(Number(i.qty)||1)));return i?extensionGuestCount(t,i):(validGuestCount(t.guests)||1)}
 function baseSeat(t){return baseSeatUnit(t)*baseGuestCount(t)}
 function effectiveExtensionPrice(t,item){
   if(!item||item.type!=='extension')return Number(item&&item.price)||0;
@@ -1551,8 +1552,9 @@ function normalizeOrderPhases(t){
   let phase=0;
   t.items.forEach(item=>{
     if(isExtensionItem(item)){
-      phase+=1;
-      item.orderPhase=phase;
+      item.orderPhase=phase+1;
+      phase+=Math.max(1,Math.floor(Number(item.qty)||1));
+      // 複数回の旧明細は先頭フェーズへ表示。
     }else{
       item.orderPhase=phase;
     }
@@ -2342,7 +2344,7 @@ function details(t,c){
   let phaseHtml='',allocatedSubtotal=0;
   for(let phase=0;phase<=phaseCount;phase++){
     const title=phase===0?'初回':`${phase}回目延長`;
-    const phaseItems=(t.items||[]).filter(i=>i.type!=='guestJoin' && itemOrderPhase(t,i)===phase && phaseItemAmount(i)>0);
+    const phaseItems=(t.items||[]).filter(i=>i.type!=='guestJoin' && itemOrderPhase(t,i)===phase && (isExtensionItem(i)||phaseItemAmount(i)>0));
     let rows='',subtotal=0;
     if(phase===0&&baseSeat(t)>0){let amount=baseSeat(t),setGuests=(window.__guestJoinSetGuests?window.__guestJoinSetGuests(t):(Number(t.guests)||1));subtotal+=amount;rows+=`<tr><td>セット料金 ×${setGuests}名</td><td class="right">${yen(amount)}</td></tr>`;}
     if(phase>0){
@@ -2363,7 +2365,7 @@ function details(t,c){
       let label=i.type==='extension'?`${i.name} ${extensionGuestCount(t,i)}名 × ${yen(extensionUnit(t,i))}${Number(i.qty)>1?' ×'+i.qty:''}`:`${i.name}${targetLabel} ×${i.qty}`;
       let amount=i.type==='extension'?effectiveExtensionPrice(t,i)*(Number(i.qty)||1):phaseItemAmount(i);subtotal+=amount;
       let edit=i.type==='extension'?`<button class="btn blue small" onclick="event.stopPropagation();openExtensionEdit('${t.id}','${i.id}')">延長修正</button>`:'';
-      rows+=`<tr><td>${label}<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${edit}<button class="btn out small" onclick="event.stopPropagation();deleteOrderItem('${t.id}','${i.id}')">数量削除</button></div></td><td class="right">${yen(amount)}</td></tr>`;
+      rows+=`<tr><td>${label}<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${edit}<button class="btn out small" onclick="event.stopPropagation();deleteOrderItem('${t.id}','${i.id}')">${isExtensionItem(i)?'延長数量削除':'数量削除'}</button></div></td><td class="right">${yen(amount)}</td></tr>`;
     });
     if(rows){allocatedSubtotal+=subtotal;phaseHtml+=`<tr class="order-phase-row"><th colspan="2">${title}</th></tr>${rows}<tr class="order-phase-subtotal"><td>${title} 小計</td><td class="right">${yen(subtotal)}</td></tr>`;}
     // 現在セットより前のセットは、明細の有無に関係なく必ず追加入力ボタンを表示する。
@@ -2392,12 +2394,36 @@ function askDeleteQty(label,maxQty){
   let max=Math.max(1,+maxQty||1);
   let raw=prompt(`${label} の削除数を入力してください（1〜${max}）`, '1');
   if(raw===null)return 0;
-  let qty=Math.floor(+raw);
-  if(!qty||qty<1){alert('削除数は1以上で入力してください');return 0;}
+  let qty=Number(raw);
+  if(!Number.isSafeInteger(qty)||qty<1){alert('削除数は1以上で入力してください');return 0;}
   if(qty>max){alert(`削除できる最大数は${max}です`);return 0;}
   return qty;
 }
+// 共通の延長数量削除。残存セットの人数・単価と注文を維持する。
+function removeExtensionQuantity(t,item,qty){
+  if(!t||!item||!isExtensionItem(item)||!(t.items||[]).includes(item))return false;
+  const max=Math.max(1,Math.floor(Number(item.qty)||1));
+  if(!Number.isSafeInteger(qty)||qty<1||qty>max)return false;
+  freezeSetGuests(t);normalizeOrderPhases(t);repairOperationPhases(t);
+  const first=Number(item.orderPhase)||1,cutStart=first+max-qty,cutEnd=first+max-1;
+  const remap=p=>p<cutStart?p:p>cutEnd?p-qty:Math.max(0,cutStart-1);
+  const all=ensureOperationPhases(t),counts=ensureJounaiCounts(t);
+  ['nominations','dohan','after'].forEach(key=>Object.entries(all[key]||{}).forEach(([cid,phases])=>{all[key][cid]=(phases||[]).map(p=>remap(Number(p)||0));}));
+  Object.entries(all.jounai||{}).forEach(([cid,phases])=>{
+    const next=[...new Set((phases||[]).map(Number).filter(p=>p<cutStart||p>cutEnd).map(remap))];
+    if(next.length){all.jounai[cid]=next;counts[cid]=next.length;}
+    else{delete all.jounai[cid];delete counts[cid];t.jounai=(t.jounai||[]).filter(x=>x!==cid);}
+  });
+  if(qty===max)t.items=t.items.filter(x=>x!==item);else item.qty=max-qty;
+  syncServiceMinutesFromExtensions(t);normalizeOrderPhases(t);repairOperationPhases(t);
+  t.liveJounaiPhaseRepairV2=true;return true;
+}
+function deleteExtensionFromEditor(){
+  if(isViewer)return;
+  if(deleteOrderItem(extensionEditTableId.value,extensionEditItemId.value))closeModal('extensionEditModal');
+}
 function deleteOrderItem(tableId,itemId){
+  if(isViewer)return false;
   let t=state.tables.find(x=>x.id===tableId);
   if(!t)return;
   let item=(t.items||[]).find(x=>x.id===itemId);
@@ -2405,21 +2431,22 @@ function deleteOrderItem(tableId,itemId){
   let currentQty=+item.qty||1;
   let delQty=askDeleteQty(item.name,currentQty);
   if(!delQty)return;
-  if(!confirm(`${item.name} を ${delQty} 個削除しますか？`))return;
+  if(!confirm(isExtensionItem(item)?`${item.name} を ${delQty} 回削除しますか？\n延長時間とセット連動料金を再計算します。注文は残ります。`:`${item.name} を ${delQty} 個削除しますか？`))return false;
   let wasExtension=isExtensionItem(item);
-  if(delQty>=currentQty){
+  if(wasExtension){if(!removeExtensionQuantity(t,item,delQty))return false;delete additionalInputPhases[tableId];}
+  else if(delQty>=currentQty){
     t.items=(t.items||[]).filter(x=>x.id!==itemId);
   }else{
     item.qty=currentQty-delQty;
   }
-  if(wasExtension){
-    syncServiceMinutesFromExtensions(t);
-  }
+
+
+
   normalizeOrderPhases(t);
   repairOperationPhases(t);
   state.orderDeleteLogs=state.orderDeleteLogs||[];
   state.orderDeleteLogs.unshift({id:uuid(),businessDate:state.businessDate,at:new Date().toISOString(),tableId,name:item.name,price:item.price,qty:delQty,castId:item.castId||'',type:item.type||''});
-  render();
+  render();return true;
 }
 
 function deleteOperationPhaseQty(tableId,key,cid,phase,label){
@@ -3243,7 +3270,7 @@ function editPastReceipt(saleId){
     let names=arr.map(id=>cname(id)).join('、')||'-';
     return `<tr><td>${label}</td><td>${names}</td><td class="right">${arr.length}</td><td><button class="btn small" onclick="pastAddOp('${saleId}','${key}')">＋</button> <button class="btn out small" onclick="pastRemoveOp('${saleId}','${key}')">－</button></td></tr>`;
   }).join('');
-  let itemRows=(t.items||[]).map(i=>`<tr><td>${esc(i.name)}${i.type==='extension'?` (${extensionGuestCount(t,i)}名 × ${yen(extensionUnit(t,i))})`:''}${i.castId?'（'+esc(cname(i.castId))+'）':((i.target==='guest'||i.type==='guestShot')?'（ゲスト）':'')}</td><td class="right">${yen(i.price)}</td><td class="right">${i.qty||1}</td><td class="right">${yen((+i.price||0)*(+i.qty||1))}</td><td>${i.type==='extension'?`<button class="btn blue small" onclick="editPastExtensionGuests('${saleId}','${i.id}')">人数・単価修正</button> `:''}<button class="btn small" onclick="pastChangeItemQty('${saleId}','${i.id}',1)">＋</button> <button class="btn out small" onclick="pastChangeItemQty('${saleId}','${i.id}',-1)">－</button> <button class="btn bad small" onclick="pastDeleteItemQty('${saleId}','${i.id}')">数量削除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">追加注文なし</td></tr>';
+  let itemRows=(t.items||[]).map(i=>`<tr><td>${esc(i.name)}${i.type==='extension'?` (${extensionGuestCount(t,i)}名 × ${yen(extensionUnit(t,i))})`:''}${i.castId?'（'+esc(cname(i.castId))+'）':((i.target==='guest'||i.type==='guestShot')?'（ゲスト）':'')}</td><td class="right">${yen(i.price)}</td><td class="right">${i.qty||1}</td><td class="right">${yen((+i.price||0)*(+i.qty||1))}</td><td>${i.type==='extension'?`<button class="btn blue small" onclick="editPastExtensionGuests('${saleId}','${i.id}')">人数・単価修正</button> `:''}<button class="btn small" onclick="pastChangeItemQty('${saleId}','${i.id}',1)">＋</button> <button class="btn out small" onclick="pastChangeItemQty('${saleId}','${i.id}',-1)">－</button> <button class="btn bad small" onclick="pastDeleteItemQty('${saleId}','${i.id}')">${isExtensionItem(i)?'延長数量削除':'数量削除'}</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">追加注文なし</td></tr>';
   selectTitle.textContent=`過去伝票修正 ${t.id}`;
   let cashEdit=sale.table.payment==='cash'?`<div><label>預かり金</label><input type="number" value="${sale.cashReceived||0}" onchange="updatePastCashReceived('${saleId}',this.value)"></div><div class="info"><b>おつり</b><span>${yen(Math.max(0,(+sale.cashReceived||0)-(+c.total||0)))}</span></div>`:`<div class="info"><b>預かり金</b><span>現金会計のみ</span></div><div class="info"><b>おつり</b><span>-</span></div>`;
   selectBody.innerHTML=`<div class="card" style="background:#f8fafc"><div class="grid3"><div class="info"><b>営業日</b><span>${sale.businessDate}</span></div><div class="info"><b>卓</b><span>${t.id}</span></div><div class="info"><b>修正後合計</b><span>${yen(c.total)}</span></div></div><p class="muted">伝票修正権限はこの端末に30分間だけ付与されています。セット料金・指名料金・預かり金・注文数を修正すると、伝票合計・売上履歴・週間表・利益率・営業終了保存データまで再計算します。</p><div class="section">料金修正</div><div class="grid4"><div><label>初回1人分セット料金</label><input type="number" value="${baseSeatUnit(t)}" onchange="updatePastBaseCharge('${saleId}',this.value)"></div><div><label>初回人数</label><input type="number" min="1" step="1" value="${baseGuestCount(t)}" onchange="editPastInitialGuests('${saleId}',this.value)"></div><div><label>指名料金（1本/1セット）</label><input type="number" value="${Number(t.nominationUnitPrice??2000)}" onchange="updatePastNominationCharge('${saleId}',this.value)"></div>${cashEdit}</div><div class="summary" style="margin-top:10px">${cardStat('セット/延長',c.seat)}${cardStat('指名料金',c.nomination)}${cardStat('小計',c.subtotal)}${cardStat('合計',c.total)}</div><div class="grid3"><div><label>追加先</label><select id="pastCastSelect">${pastReceiptCastOptions()}</select></div><div><label>数量</label><input id="pastAddQty" type="number" min="1" value="1"></div><div><label>場内セット</label><select id="pastJounaiPhase">${pastJounaiPhaseOptions(t)}</select></div></div><div class="section">よく使う追加</div><div class="grid4"><button class="btn" onclick="pastAddItem('${saleId}','drink','ドリンク',1000,true)">ドリンク＋</button><button class="btn" onclick="pastAddItem('${saleId}','castShot','キャストショット',1000,true)">ショット＋</button><button class="btn out" onclick="pastAddItem('${saleId}','beer','ビール',1000,false)">ビール＋</button><button class="btn out" onclick="pastAddCustomItem('${saleId}')">その他＋</button></div><div class="section">指名・場内</div><div class="scroll"><table><thead><tr><th>項目</th><th>キャスト</th><th class="right">数</th><th>操作</th></tr></thead><tbody>${opRows}</tbody></table></div><div class="section">注文明細</div><div class="scroll"><table><thead><tr><th>商品</th><th class="right">単価</th><th class="right">数量</th><th class="right">小計</th><th>操作</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="row" style="margin-top:12px"><b>修正後合計：${yen(c.total)}</b><button class="btn out" onclick="lockReceiptEdit();closeModal('selectModal')">ロックして閉じる</button><button class="btn ok" onclick="closeModal('selectModal');render()">完了</button></div></div>`;
@@ -3364,26 +3391,40 @@ function pastAddCustomItem(saleId){
   pastAddItem(saleId,'custom',name,price,false);
 }
 function pastChangeItemQty(saleId,itemId,delta){
+  if(isViewer||!receiptGrantActive())return;
   let sale=state.sales.find(s=>s.id===saleId); if(!sale)return;
   let item=(sale.table.items||[]).find(i=>i.id===itemId); if(!item)return;
   const before=saleAuditView(sale); let wasExtension=isExtensionItem(item);
+  if(wasExtension&&delta<0){deletePastExtensionQuantity(sale,item,Math.abs(delta));return;}
+  if(wasExtension)freezeSetGuests(sale.table);
   item.qty=(+item.qty||1)+delta;
   if(item.qty<=0) sale.table.items=(sale.table.items||[]).filter(i=>i.id!==itemId);
   if(wasExtension) syncServiceMinutesFromExtensions(sale.table);
   recalcPastSale(sale); logReceiptMutation(sale,before,'注文数量変更'); render(); editPastReceipt(saleId);
 }
 function pastDeleteItemQty(saleId,itemId){
+  if(isViewer||!receiptGrantActive())return;
   let sale=state.sales.find(s=>s.id===saleId); if(!sale)return;
   let item=(sale.table.items||[]).find(i=>i.id===itemId); if(!item)return;
-  const before=saleAuditView(sale); let max=+item.qty||1,raw=prompt(`${item.name} を何個減らしますか？（1〜${max}）`,'1');
+  const before=saleAuditView(sale); let max=+item.qty||1,raw=prompt(`${item.name} を何${isExtensionItem(item)?'回':'個'}減らしますか？（1〜${max}）`,'1');
   if(raw===null)return;
-  let qty=Math.floor(+raw||0);
-  if(qty<1||qty>max)return alert('削除数が正しくありません');
+  let qty=Number(raw);
+  if(!Number.isSafeInteger(qty)||qty<1||qty>max)return alert('削除数が正しくありません');
   let wasExtension=isExtensionItem(item);
+  if(wasExtension){deletePastExtensionQuantity(sale,item,qty);return;}
   item.qty=max-qty;
   if(item.qty<=0) sale.table.items=(sale.table.items||[]).filter(i=>i.id!==itemId);
   if(wasExtension) syncServiceMinutesFromExtensions(sale.table);
   recalcPastSale(sale); logReceiptMutation(sale,before,'注文数量削除'); render(); editPastReceipt(saleId);
+}
+function deletePastExtensionQuantity(sale,item,qty){
+  if(isViewer||!receiptGrantActive()||!sale?.table)return;
+  if(!confirm(`${item.name} を ${qty} 回削除しますか？\n延長時間とセット連動料金を再計算します。注文は残ります。`))return;
+  const before=saleAuditView(sale);
+  if(!removeExtensionQuantity(sale.table,item,qty))return alert('削除数が正しくありません');
+  recalcPastSale(sale);
+  (state.unpaids||[]).filter(u=>u.saleId===sale.id&&u.status==='未回収'&&Number(u.amount)===Number(before.合計)).forEach(u=>{u.amount=Number(sale.total)||0;});
+  logReceiptMutation(sale,before,'延長数量削除');render();editPastReceipt(sale.id);
 }
 
 const BACKUP_DB_NAME='Blow2ndPOSBackupDB';
@@ -5337,6 +5378,8 @@ function runPosSelfTests(){
   console.assert(typeof JOUNAI_BACK==='number' && JOUNAI_BACK>0,'場内バック料金が設定されている');
 
   console.assert(typeof deleteOrderItem==='function','注文の数量削除が存在する');
+  const delTest={guests:1,guestJoinBaseGuestsV3:3,baseSeatUnitOverride:4000,startedAt:new Date().toISOString(),serviceMinutes:150,items:[{id:'a',type:'extension',kind:'full',price:7000,qty:1,extensionGuests:2,extensionUnitPrice:3500},{id:'d',type:'drink',price:1000,qty:1},{id:'b',type:'extension',kind:'half',price:1500,qty:1,extensionGuests:1,extensionUnitPrice:1500}],jounai:[],nominations:[],dohan:[],after:[]};
+  removeExtensionQuantity(delTest,delTest.items[0],1);console.assert(delTest.serviceMinutes===90&&baseSeat(delTest)===12000&&extensionTotal(delTest)===1500&&delTest.items.some(i=>i.id==='d')&&singleChargeCount(delTest)===1,'過去延長削除は残存セット・注文を維持');
   console.assert(typeof editPastReceipt==='function','過去伝票修正が存在する');
   console.assert(typeof openReceiptEditPanel==='function','伝票修正一覧が存在する');console.assert(typeof generateReceiptEditOtp==='function','30分ワンタイム修正権限発行が存在する');console.assert(typeof renderVisitorCounts==='function','入客人数月別集計が存在する');
   console.assert(typeof recalcPastSale==='function','過去伝票再計算が存在する');
